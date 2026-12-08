@@ -36,6 +36,20 @@ function getDefaultSettings() {
         ? rawMaxBudget
         : null,
     guardrailExtra: "",
+    paths: {
+      kbDir:
+        process.env.KB_DIR ||
+        "D:\\HuaweiMoveData\\Users\\pc\\Documents\\Obsidian Vault\\marketing-knowledge",
+      claudeExe:
+        process.env.CLAUDE_EXE ||
+        "C:\\Users\\pc\\AppData\\Roaming\\npm\\node_modules\\@anthropic-ai\\claude-code\\bin\\claude.exe",
+      codegraphJs:
+        process.env.CODEGRAPH_JS ||
+        "C:\\Users\\pc\\AppData\\Local\\codegraph\\current\\lib\\dist\\bin\\codegraph.js",
+      kylinMcpJs:
+        process.env.KYLIN_MCP_JS ||
+        "D:\\projects\\claude\\kylin-mcp\\dist\\index.js",
+    },
     mcpControls: {
       codegraph: { enabled: true },
       kylin: { enabled: true },
@@ -71,6 +85,7 @@ function normalizeStringArray(arr, fallback = []) {
 
 function mergeSettings(saved, defaults) {
   const s = saved && typeof saved === "object" ? saved : {};
+  const pathsCfg = s.paths && typeof s.paths === "object" ? s.paths : {};
   const mcp = s.mcpControls && typeof s.mcpControls === "object" ? s.mcpControls : {};
   const code = s.codeControls && typeof s.codeControls === "object" ? s.codeControls : {};
 
@@ -106,6 +121,24 @@ function mergeSettings(saved, defaults) {
     maxBudgetUsd,
     guardrailExtra:
       typeof s.guardrailExtra === "string" ? s.guardrailExtra : defaults.guardrailExtra,
+    paths: {
+      kbDir:
+        typeof pathsCfg.kbDir === "string" && pathsCfg.kbDir.trim()
+          ? pathsCfg.kbDir.trim()
+          : defaults.paths.kbDir,
+      claudeExe:
+        typeof pathsCfg.claudeExe === "string"
+          ? pathsCfg.claudeExe.trim()
+          : defaults.paths.claudeExe,
+      codegraphJs:
+        typeof pathsCfg.codegraphJs === "string"
+          ? pathsCfg.codegraphJs.trim()
+          : defaults.paths.codegraphJs,
+      kylinMcpJs:
+        typeof pathsCfg.kylinMcpJs === "string"
+          ? pathsCfg.kylinMcpJs.trim()
+          : defaults.paths.kylinMcpJs,
+    },
     mcpControls: {
       codegraph: {
         enabled:
@@ -218,6 +251,24 @@ export function updateAdminSettings(patch = {}) {
     ...(patch.maxBudgetUsd !== undefined ? { maxBudgetUsd: patch.maxBudgetUsd } : {}),
     ...(patch.guardrailExtra !== undefined ? { guardrailExtra: patch.guardrailExtra } : {}),
     ...(patch.adminUserIds !== undefined ? { adminUserIds: patch.adminUserIds } : {}),
+    paths: {
+      kbDir:
+        patch.paths?.kbDir !== undefined
+          ? String(patch.paths.kbDir).trim()
+          : current.paths.kbDir,
+      claudeExe:
+        patch.paths?.claudeExe !== undefined
+          ? String(patch.paths.claudeExe).trim()
+          : current.paths.claudeExe,
+      codegraphJs:
+        patch.paths?.codegraphJs !== undefined
+          ? String(patch.paths.codegraphJs).trim()
+          : current.paths.codegraphJs,
+      kylinMcpJs:
+        patch.paths?.kylinMcpJs !== undefined
+          ? String(patch.paths.kylinMcpJs).trim()
+          : current.paths.kylinMcpJs,
+    },
     mcpControls: {
       codegraph: {
         enabled:

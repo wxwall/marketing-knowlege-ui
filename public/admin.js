@@ -52,6 +52,10 @@
 
   // Tab 4: Settings
   const settingsForm = document.getElementById("settingsForm");
+  const settingKbDir = document.getElementById("settingKbDir");
+  const settingClaudeExe = document.getElementById("settingClaudeExe");
+  const settingCodegraphJs = document.getElementById("settingCodegraphJs");
+  const settingKylinMcpJs = document.getElementById("settingKylinMcpJs");
   const settingDailyLimit = document.getElementById("settingDailyLimit");
   const settingDefaultEffort = document.getElementById("settingDefaultEffort");
   const settingMaxTurns = document.getElementById("settingMaxTurns");
@@ -1054,6 +1058,10 @@
 
   function populateSettingsForm(s) {
     if (!s) return;
+    settingKbDir.value = s.paths?.kbDir || "";
+    settingClaudeExe.value = s.paths?.claudeExe || "";
+    settingCodegraphJs.value = s.paths?.codegraphJs || "";
+    settingKylinMcpJs.value = s.paths?.kylinMcpJs || "";
     settingDailyLimit.value = s.dailyLimit ?? 10;
     settingDefaultEffort.value = s.defaultEffort || "low";
     settingMaxTurns.value = s.maxTurns ?? 25;
@@ -1090,6 +1098,12 @@
     }
 
     const payload = {
+      paths: {
+        kbDir: settingKbDir.value.trim(),
+        claudeExe: settingClaudeExe.value.trim(),
+        codegraphJs: settingCodegraphJs.value.trim(),
+        kylinMcpJs: settingKylinMcpJs.value.trim(),
+      },
       dailyLimit,
       defaultEffort: settingDefaultEffort.value,
       maxTurns,

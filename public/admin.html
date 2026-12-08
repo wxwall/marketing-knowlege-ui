@@ -309,6 +309,41 @@
         <!-- Tab 4: 系统与内容管控 -->
         <section class="tab-panel" id="tab-settings">
           <form id="settingsForm" class="settings-stack">
+            <!-- Section 0: 运行路径配置（跨机器部署） -->
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <h2 class="card-title">运行路径配置（跨机器部署）</h2>
+                  <p class="card-desc">修改知识库目录、Claude Code 可执行文件及 MCP 脚本路径，保存后即时生效，无需重启服务</p>
+                </div>
+              </div>
+              <div class="form-grid">
+                <label class="form-field form-field-full">
+                  <span class="field-label">知识库根目录（kbDir）</span>
+                  <input type="text" id="settingKbDir" placeholder="例如：D:\Obsidian Vault\marketing-knowledge" required />
+                  <span class="field-hint">Claude Code 查询的工作目录（options.cwd）及「更新到 Wiki」写入的知识库根目录</span>
+                </label>
+
+                <label class="form-field form-field-full">
+                  <span class="field-label">Claude Code 可执行文件路径（claudeExe）</span>
+                  <input type="text" id="settingClaudeExe" placeholder="留空则自动使用 SDK 内置路径，例如：C:\...\claude.exe" />
+                  <span class="field-hint">当前机器上 claude.exe / claude 的绝对路径；留空时自动使用 SDK 内置二进制</span>
+                </label>
+
+                <label class="form-field">
+                  <span class="field-label">CodeGraph MCP 脚本路径（codegraphJs）</span>
+                  <input type="text" id="settingCodegraphJs" placeholder="例如：C:\...\codegraph.js" />
+                  <span class="field-hint">开启 CodeGraph MCP 时启动的 JS 入口路径</span>
+                </label>
+
+                <label class="form-field">
+                  <span class="field-label">Kylin MCP 脚本路径（kylinMcpJs）</span>
+                  <input type="text" id="settingKylinMcpJs" placeholder="例如：D:\...\kylin-mcp\dist\index.js" />
+                  <span class="field-hint">开启 Kylin MCP 时启动的 JS 入口路径</span>
+                </label>
+              </div>
+            </div>
+
             <!-- Section A: 基础系统配置 -->
             <div class="card">
               <div class="card-header">

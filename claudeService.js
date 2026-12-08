@@ -60,7 +60,12 @@ function matchesBlockedPathPattern(targetStr, patterns) {
 
 function checkReadPathAccess(
   targetPath,
-  { allowCodeRead = true, allowedCodePaths = [], blockedPathPatterns = [] } = {}
+  {
+    kbDir = CONFIG.kbDir,
+    allowCodeRead = true,
+    allowedCodePaths = [],
+    blockedPathPatterns = [],
+  } = {}
 ) {
   if (!targetPath) return { allowed: true };
 
@@ -74,7 +79,7 @@ function checkReadPathAccess(
 
   const resolved = path.isAbsolute(targetPath)
     ? normalizePath(targetPath)
-    : normalizePath(path.join(CONFIG.kbDir, targetPath));
+    : normalizePath(path.join(kbDir, targetPath));
 
   const blockedResolved = matchesBlockedPathPattern(resolved, blockedPathPatterns);
   if (blockedResolved) {
@@ -84,7 +89,7 @@ function checkReadPathAccess(
     };
   }
 
-  const kbRoot = normalizePath(CONFIG.kbDir);
+  const kbRoot = normalizePath(kbDir);
   if (resolved === kbRoot || resolved.startsWith(kbRoot + path.sep)) {
     return { allowed: true };
   }
@@ -308,7 +313,29 @@ export async function streamKnowledgeQuery({
     ? adminSettings.mcpControls.disabledTools.filter(Boolean)
     : [];
 
+  const effectiveKbDir = adminSettings.paths?.kbDir || CONFIG.kbDir;
+  const effectiveClaudeExe =
+    adminSettings.paths?.claudeExe !== undefined
+      ? adminSettings.paths.claudeExe
+      : CONFIG.claudeExe;
+  const effectiveCodegraphJs =
+    adminSettings.paths?.codegraphJs || CONFIG.codegraphJs;
+  const effectiveKylinMcpJs =
+    adminSettings.paths?.kylinMcpJs || CONFIG.kylinMcpJs;
+
+  if (!effectiveKbDir || !fs.existsSync(effectiveKbDir)) {
+    throw new Error(
+      `知识库目录不存在：${effectiveKbDir}。请前往【后台管理 -> 系统与内容管控 -> 运行路径配置】修改为当前机器的实际目录。`
+    );
+  }
+  if (effectiveClaudeExe && !fs.existsSync(effectiveClaudeExe)) {
+    throw new Error(
+      `Claude Code 可执行文件不存在：${effectiveClaudeExe}。请前往【后台管理 -> 系统与内容管控 -> 运行路径配置】修改路径，或留空以自动使用内置路径。`
+    );
+  }
+
   const codeControls = {
+    kbDir: effectiveKbDir,
     allowCodeRead: adminSettings.codeControls?.allowCodeRead !== false,
     allowedCodePaths:
       Array.isArray(adminSettings.codeControls?.allowedCodePaths) &&
@@ -321,6 +348,9 @@ export async function streamKnowledgeQuery({
       ? adminSettings.codeControls.blockedPathPatterns
       : [],
   };
+
+  const effectiveCodegraphRoot =
+    codeControls.allowedCodePaths[0] || CONFIG.codegraphProjectRoot;
 
   const disallowedTools = Array.from(
     new Set([
@@ -337,22 +367,22 @@ export async function streamKnowledgeQuery({
   );
 
   const mcpServers = {};
-  if (enableCodegraph) {
+  if (enableCodegraph && effectiveCodegraphJs) {
     mcpServers.codegraph = {
       command: "node",
       args: [
-        CONFIG.codegraphJs,
+        effectiveCodegraphJs,
         "serve",
         "--mcp",
         "--path",
-        CONFIG.codegraphProjectRoot,
+        effectiveCodegraphRoot,
       ],
     };
   }
-  if (enableKylin) {
+  if (enableKylin && effectiveKylinMcpJs) {
     mcpServers.kylin = {
       command: "node",
-      args: [CONFIG.kylinMcpJs],
+      args: [effectiveKylinMcpJs],
     };
   }
 
@@ -366,8 +396,10 @@ export async function streamKnowledgeQuery({
   const stream = query({
     prompt: buildGuardedPrompt(question, adminSettings.guardrailExtra),
     options: {
-      cwd: CONFIG.kbDir,
-      pathToClaudeCodeExecutable: CONFIG.claudeExe,
+      cwd: effectiveKbDir,
+      ...(effectiveClaudeExe
+        ? { pathToClaudeCodeExecutable: effectiveClaudeExe }
+        : {}),
       mcpServersDelivery: "argv",
       abortController,
       resume: sessionId || undefined,

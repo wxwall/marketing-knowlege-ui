@@ -1,5 +1,6 @@
 import fs from "fs";
 import path from "path";
+import { getAdminSettings } from "./adminStore.js";
 
 const DEFAULT_KB_DIR =
   "D:\\HuaweiMoveData\\Users\\pc\\Documents\\Obsidian Vault\\marketing-knowledge";
@@ -19,7 +20,8 @@ const CATEGORY_INDEX_HEADERS = {
 };
 
 function getKbDir() {
-  return process.env.KB_DIR || DEFAULT_KB_DIR;
+  const settings = getAdminSettings();
+  return settings?.paths?.kbDir || process.env.KB_DIR || DEFAULT_KB_DIR;
 }
 
 function formatDate(ts = Date.now()) {

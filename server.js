@@ -98,8 +98,10 @@ app.get("/api/health", (_req, res) => {
   const adminSettings = getAdminSettings();
   res.json({
     ok: true,
-    kbDir: CONFIG.kbDir,
-    codegraphProjectRoot: CONFIG.codegraphProjectRoot,
+    kbDir: adminSettings.paths?.kbDir || CONFIG.kbDir,
+    codegraphProjectRoot:
+      adminSettings.codeControls?.allowedCodePaths?.[0] ||
+      CONFIG.codegraphProjectRoot,
     wecomConfigured: isWecomConfigured(),
     dailyLimit: adminSettings.dailyLimit,
   });
