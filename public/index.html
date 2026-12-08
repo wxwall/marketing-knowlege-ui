@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>营销知识库 AI</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <!-- 企业微信扫码登录页（未登录时展示） -->
+  <div class="login-screen" id="loginScreen" style="display:none;">
+    <div class="login-card">
+      <div class="welcome-logo" style="margin-bottom:14px;">M</div>
+      <h1>营销知识库 AI</h1>
+      <p class="login-subtitle" id="loginSubtitle">请使用企业微信扫码登录 · 每人每日 10 次问答额度</p>
+
+      <!-- 企业微信正式扫码区 -->
+      <div id="wecomQrPanel" style="display:none;">
+        <div class="qr-frame-wrap">
+          <iframe id="wecomQrFrame" title="企业微信扫码登录" frameborder="0" scrolling="no"></iframe>
+        </div>
+        <div class="qr-actions">
+          <a class="qr-link-btn" id="wecomJumpLink" href="#" target="_self">跳转到企业微信登录页</a>
+          <button class="qr-refresh-btn" id="refreshQrBtn" type="button">刷新二维码</button>
+        </div>
+      </div>
+
+      <!-- 未配置企业微信参数时的提示 + 本地调试登录 -->
+      <div id="devLoginPanel" style="display:none;">
+        <div class="wecom-notice">
+          <strong>企业微信扫码尚未配置</strong><br />
+          请在项目根目录新建 <code>.env</code> 文件并填入 <code>WECOM_CORP_ID</code>、<code>WECOM_AGENT_ID</code>、<code>WECOM_SECRET</code> 后重启服务即可开启正式扫码。
+        </div>
+        <form class="dev-login-form" id="devLoginForm">
+          <label>
+            <span>测试用户 ID（模拟企微 UserID）</span>
+            <input type="text" id="devUserId" placeholder="例如：zhangsan" required />
+          </label>
+          <label>
+            <span>用户名（模拟企微姓名）</span>
+            <input type="text" id="devUserName" placeholder="例如：张三" required />
+          </label>
+          <button type="submit" class="dev-login-submit">本地体验登录</button>
+        </form>
+      </div>
+
+      <div class="login-error" id="loginError" style="display:none;"></div>
+    </div>
+  </div>
+
+  <div class="app" id="app" style="display:none;">
+    <!-- 左侧历史对话栏 -->
+    <aside class="sidebar" id="sidebar">
+      <div class="sidebar-top">
+        <div class="brand-mark">
+          <span class="brand-icon">M</span>
+          <span>营销知识库 AI</span>
+        </div>
+        <button class="icon-btn" id="collapseSidebarBtn" title="收起侧边栏">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="3" width="18" height="18" rx="2"></rect>
+            <line x1="9" y1="3" x2="9" y2="21"></line>
+          </svg>
+        </button>
+      </div>
+
+      <div class="sidebar-actions">
+        <button class="new-chat-btn" id="newChatBtn">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="12" y1="5" x2="12" y2="19"></line>
+            <line x1="5" y1="12" x2="19" y2="12"></line>
+          </svg>
+          <span>新建对话</span>
+        </button>
+
+        <div class="search-box">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="11" cy="11" r="8"></circle>
+            <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+          </svg>
+          <input type="text" id="searchInput" placeholder="搜索历史对话..." />
+        </div>
+      </div>
+
+      <div class="conv-list" id="convList"></div>
+
+      <div class="sidebar-footer user-card" id="userCard">
+        <div class="user-row">
+          <div class="user-avatar" id="userAvatar">U</div>
+          <div class="user-info">
+            <div class="user-name" id="userName">未登录</div>
+            <div class="user-id" id="userIdText">-</div>
+          </div>
+          <button class="icon-btn" id="logoutBtn" title="退出登录">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path>
+              <polyline points="16 17 21 12 16 7"></polyline>
+              <line x1="21" y1="12" x2="9" y2="12"></line>
+            </svg>
+          </button>
+        </div>
+        <div class="quota-box">
+          <div class="quota-text">
+            <span>今日问答额度</span>
+            <span id="quotaText">0 / 10</span>
+          </div>
+          <div class="quota-bar">
+            <div class="quota-fill" id="quotaFill" style="width:0%"></div>
+          </div>
+        </div>
+      </div>
+    </aside>
+
+    <!-- 右侧主对话区 -->
+    <section class="main">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button class="icon-btn open-sidebar-btn" id="openSidebarBtn" title="展开侧边栏">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="3" y="3" width="18" height="18" rx="2"></rect>
+              <line x1="9" y1="3" x2="9" y2="21"></line>
+            </svg>
+          </button>
+          <div class="active-title" id="activeTitle">新对话</div>
+        </div>
+        <div class="topbar-right">
+          <a
+            href="/admin"
+            id="adminConsoleLink"
+            class="qr-link-btn"
+            style="display:none;align-items:center;gap:5px;font-weight:500;padding:5px 11px;font-size:12.5px;"
+            title="进入管理后台"
+          >
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="3"></circle>
+              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+            </svg>
+            <span>后台管理</span>
+          </a>
+        </div>
+      </header>
+
+      <div class="messages-scroll" id="messagesScroll">
+        <div class="messages-inner" id="messagesInner"></div>
+      </div>
+
+      <div class="composer-wrap">
+        <div class="composer-box">
+          <textarea
+            id="promptInput"
+            rows="1"
+            placeholder="向营销知识库提问（Enter 发送，Shift+Enter 换行）..."
+          ></textarea>
+          <div class="composer-toolbar">
+            <div class="composer-controls">
+              <select class="composer-select" id="modelSelect" title="选择推理模型">
+                <option value="">默认模型</option>
+              </select>
+              <select class="composer-select" id="effortSelect" title="选择思考深度">
+                <option value="">默认思考</option>
+              </select>
+            </div>
+            <button class="send-btn" id="sendBtn" title="发送">发送</button>
+          </div>
+        </div>
+        <div class="composer-hint">
+          只读保护已开启（禁止修改本地文件或执行命令）· 对话自动保存，支持切换历史会话继续追问
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <script src="/app.js"></script>
+</body>
+</html>

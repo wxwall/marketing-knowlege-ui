@@ -1,0 +1,518 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>管理后台 · 营销知识库 AI</title>
+  <link rel="stylesheet" href="/admin.css" />
+</head>
+<body>
+  <!-- Toast 通知容器 -->
+  <div class="toast-container" id="toastContainer" aria-live="polite"></div>
+
+  <!-- 鉴权拦截 / 无权限 / 密码验证视图 -->
+  <div class="auth-gate" id="authGate" style="display:none;">
+    <div class="auth-gate-card">
+      <div class="gate-logo">M</div>
+      <h1 id="authGateTitle">正在验证管理员权限...</h1>
+      <p id="authGateDesc">请稍候，系统正在检查您的登录状态与管理员角色。</p>
+      <form id="adminPassForm" style="display:none; margin-top:16px; text-align:left;">
+        <input
+          type="password"
+          id="adminPassInput"
+          placeholder="请输入后台管理密码"
+          autocomplete="current-password"
+          style="width:100%; padding:10px 12px; border:1px solid #d1d5db; border-radius:9px; font-size:14px; outline:none; margin-bottom:10px;"
+          required
+        />
+        <div id="adminPassError" style="display:none; color:#b91c1c; font-size:12.5px; margin-bottom:10px;"></div>
+        <div style="display:flex; gap:8px;">
+          <button type="submit" class="btn btn-primary" style="flex:1;">验证并进入后台</button>
+          <a href="/" class="btn btn-secondary">返回</a>
+        </div>
+      </form>
+      <div class="gate-actions" id="authGateActions" style="display:none;">
+        <a href="/" class="btn btn-primary" id="authGateBackBtn">返回问答系统</a>
+      </div>
+    </div>
+  </div>
+
+  <!-- 管理后台主框架 -->
+  <div class="admin-shell" id="adminShell" style="display:none;">
+    <!-- 左侧导航栏 -->
+    <aside class="admin-sidebar" id="adminSidebar">
+      <div class="sidebar-header">
+        <div class="brand-mark">
+          <span class="brand-icon">M</span>
+          <div class="brand-text">
+            <div class="brand-title">营销知识库 AI</div>
+            <div class="brand-sub">管理控制台</div>
+          </div>
+        </div>
+        <button class="icon-btn mobile-close-btn" id="closeMobileNavBtn" title="收起菜单" type="button">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </button>
+      </div>
+
+      <nav class="sidebar-nav" id="sidebarNav" aria-label="后台导航">
+        <button class="nav-item active" data-tab="overview" type="button">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="3" width="7" height="9" rx="1"></rect>
+            <rect x="14" y="3" width="7" height="5" rx="1"></rect>
+            <rect x="14" y="12" width="7" height="9" rx="1"></rect>
+            <rect x="3" y="16" width="7" height="5" rx="1"></rect>
+          </svg>
+          <span>数据总览</span>
+        </button>
+
+        <button class="nav-item" data-tab="qa-logs" type="button">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+            <polyline points="14 2 14 8 20 8"></polyline>
+            <line x1="16" y1="13" x2="8" y2="13"></line>
+            <line x1="16" y1="17" x2="8" y2="17"></line>
+            <polyline points="10 9 9 9 8 9"></polyline>
+          </svg>
+          <span>问答审计与 Wiki 沉淀</span>
+        </button>
+
+        <button class="nav-item" data-tab="users" type="button">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path>
+            <circle cx="9" cy="7" r="4"></circle>
+            <path d="M23 21v-2a4 4 0 0 0-3-3.87"></path>
+            <path d="M16 3.13a4 4 0 0 1 0 7.75"></path>
+          </svg>
+          <span>用户管理</span>
+        </button>
+
+        <button class="nav-item" data-tab="settings" type="button">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+          </svg>
+          <span>系统与内容管控</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <a href="/" class="back-chat-link">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="15 18 9 12 15 6"></polyline>
+          </svg>
+          <span>返回问答系统</span>
+        </a>
+
+        <div class="admin-user-card">
+          <div class="user-avatar" id="adminAvatar">A</div>
+          <div class="user-meta">
+            <div class="user-name" id="adminName">管理员</div>
+            <div class="user-id" id="adminUserId">-</div>
+          </div>
+          <button class="icon-btn" id="adminLogoutBtn" title="退出登录" type="button">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path>
+              <polyline points="16 17 21 12 16 7"></polyline>
+              <line x1="21" y1="12" x2="9" y2="12"></line>
+            </svg>
+          </button>
+        </div>
+      </div>
+    </aside>
+
+    <!-- 移动端遮罩 -->
+    <div class="sidebar-backdrop" id="sidebarBackdrop"></div>
+
+    <!-- 右侧主内容区 -->
+    <main class="admin-main">
+      <header class="admin-topbar">
+        <div class="topbar-left">
+          <button class="icon-btn mobile-menu-btn" id="openMobileNavBtn" title="打开菜单" type="button">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <line x1="3" y1="12" x2="21" y2="12"></line>
+              <line x1="3" y1="6" x2="21" y2="6"></line>
+              <line x1="3" y1="18" x2="21" y2="18"></line>
+            </svg>
+          </button>
+          <div>
+            <h1 class="page-title" id="pageTitle">数据总览</h1>
+            <p class="page-subtitle" id="pageSubtitle">实时查看系统问答指标、MCP 与代码安全管控状态</p>
+          </div>
+        </div>
+        <div class="topbar-actions">
+          <button class="btn btn-secondary" id="refreshCurrentTabBtn" type="button">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="23 4 23 10 17 10"></polyline>
+              <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path>
+            </svg>
+            <span>刷新</span>
+          </button>
+        </div>
+      </header>
+
+      <div class="admin-content">
+        <!-- Tab 1: 数据总览 -->
+        <section class="tab-panel active" id="tab-overview">
+          <div class="kpi-grid">
+            <div class="kpi-card">
+              <div class="kpi-label">今日问答数</div>
+              <div class="kpi-value" id="kpiTodayQuestions">-</div>
+              <div class="kpi-foot">今日已记录查询</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-label">累计问答数</div>
+              <div class="kpi-value" id="kpiTotalQuestions">-</div>
+              <div class="kpi-foot">历史全部问答审计</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-label">用户总数</div>
+              <div class="kpi-value" id="kpiTotalUsers">-</div>
+              <div class="kpi-foot">已登录过的用户</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-label">已沉淀 Wiki 数</div>
+              <div class="kpi-value kpi-accent" id="kpiPublishedWiki">-</div>
+              <div class="kpi-foot">已入库至 Obsidian 知识库</div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h2 class="card-title">当前 MCP 与代码内容管控状态</h2>
+                <p class="card-desc">实时生效于所有问答请求的权限与安全护栏</p>
+              </div>
+              <button class="btn btn-ghost btn-sm" id="jumpToSettingsBtn" type="button">配置管控策略 →</button>
+            </div>
+            <div class="governance-badges" id="overviewGovernanceBadges">
+              <span class="badge badge-muted">加载中...</span>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h2 class="card-title">最近问答动态</h2>
+                <p class="card-desc">最新记录的用户提问与知识沉淀状态</p>
+              </div>
+              <button class="btn btn-ghost btn-sm" id="jumpToQaLogsBtn" type="button">查看全部审计 →</button>
+            </div>
+            <div class="recent-qa-list" id="recentQaList">
+              <div class="empty-state">加载中...</div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Tab 2: 问答审计与 Wiki 沉淀 -->
+        <section class="tab-panel" id="tab-qa-logs">
+          <div class="card">
+            <div class="filter-bar">
+              <div class="filter-search">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <circle cx="11" cy="11" r="8"></circle>
+                  <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+                </svg>
+                <input type="text" id="qaSearchInput" placeholder="搜索问题、回答内容或工具名..." />
+              </div>
+
+              <select class="form-select" id="qaUserFilter" title="按用户筛选">
+                <option value="">全部用户</option>
+              </select>
+
+              <select class="form-select" id="qaStatusFilter" title="按状态筛选">
+                <option value="">全部状态</option>
+                <option value="done">成功 (done)</option>
+                <option value="stopped">已暂停 (stopped)</option>
+                <option value="error">异常 (error)</option>
+              </select>
+
+              <select class="form-select" id="qaPublishedFilter" title="按 Wiki 入库状态筛选">
+                <option value="">全部入库状态</option>
+                <option value="false">未入库</option>
+                <option value="true">已入库</option>
+              </select>
+
+              <button class="btn btn-primary btn-sm" id="qaSearchBtn" type="button">筛选</button>
+            </div>
+
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th style="width:140px;">时间</th>
+                    <th style="width:140px;">用户</th>
+                    <th>问题摘要</th>
+                    <th style="width:180px;">调用工具</th>
+                    <th style="width:130px;">耗时 / 费用</th>
+                    <th style="width:105px;">Wiki 状态</th>
+                    <th style="width:175px;text-align:right;">操作</th>
+                  </tr>
+                </thead>
+                <tbody id="qaLogsTbody">
+                  <tr><td colspan="7" class="empty-cell">加载中...</td></tr>
+                </tbody>
+              </table>
+            </div>
+
+            <div class="table-footer">
+              <div class="pagination-info" id="qaPaginationInfo">共 0 条记录</div>
+              <div class="pagination-controls">
+                <button class="btn btn-secondary btn-sm" id="qaPrevPageBtn" type="button" disabled>上一页</button>
+                <span class="page-indicator" id="qaPageIndicator">1 / 1</span>
+                <button class="btn btn-secondary btn-sm" id="qaNextPageBtn" type="button" disabled>下一页</button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Tab 3: 用户管理 -->
+        <section class="tab-panel" id="tab-users">
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h2 class="card-title">已登录用户列表</h2>
+                <p class="card-desc">管理用户角色、账号启停、个人每日限额与 MCP 访问权限</p>
+              </div>
+              <div class="filter-search" style="max-width:240px;">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <circle cx="11" cy="11" r="8"></circle>
+                  <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+                </svg>
+                <input type="text" id="userSearchInput" placeholder="搜索姓名或 UserID..." />
+              </div>
+            </div>
+
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th style="width:190px;">姓名 / UserID</th>
+                    <th style="width:120px;">角色</th>
+                    <th style="width:155px;">今日配额</th>
+                    <th style="width:155px;">个人每日限额</th>
+                    <th style="width:175px;">MCP 权限</th>
+                    <th style="width:88px;">累计提问</th>
+                    <th style="width:135px;">最近登录</th>
+                    <th style="width:110px;text-align:right;">状态</th>
+                  </tr>
+                </thead>
+                <tbody id="usersTbody">
+                  <tr><td colspan="8" class="empty-cell">加载中...</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- Tab 4: 系统与内容管控 -->
+        <section class="tab-panel" id="tab-settings">
+          <form id="settingsForm" class="settings-stack">
+            <!-- Section A: 基础系统配置 -->
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <h2 class="card-title">基础系统配置</h2>
+                  <p class="card-desc">控制全员默认问答额度、模型推理深度、执行轮次与护栏规则</p>
+                </div>
+              </div>
+              <div class="form-grid">
+                <label class="form-field">
+                  <span class="field-label">全局每日限额（dailyLimit）</span>
+                  <input type="number" id="settingDailyLimit" min="1" max="10000" step="1" required />
+                  <span class="field-hint">未单独配置个人限额的用户每日可用提问次数</span>
+                </label>
+
+                <label class="form-field">
+                  <span class="field-label">默认思考深度（defaultEffort）</span>
+                  <select id="settingDefaultEffort">
+                    <option value="low">low（快速响应）</option>
+                    <option value="medium">medium（均衡推导）</option>
+                    <option value="high">high（深度分析）</option>
+                  </select>
+                  <span class="field-hint">新会话默认选中的思考深度</span>
+                </label>
+
+                <label class="form-field">
+                  <span class="field-label">最大轮次（maxTurns）</span>
+                  <input type="number" id="settingMaxTurns" min="1" max="100" step="1" required />
+                  <span class="field-hint">单次问答允许 AI 连续调用工具的最大轮数</span>
+                </label>
+
+                <label class="form-field">
+                  <span class="field-label">单次预算上限 USD（maxBudgetUsd）</span>
+                  <input type="number" id="settingMaxBudgetUsd" min="0" step="0.01" placeholder="留空表示不限制" />
+                  <span class="field-hint">可选，超出此美元成本上限自动终止单次推理</span>
+                </label>
+
+                <label class="form-field form-field-full">
+                  <span class="field-label">自定义领域护栏补充规则（guardrailExtra）</span>
+                  <textarea id="settingGuardrailExtra" rows="3" placeholder="例如：严禁透露任何生产环境数据库连接串、内部测试账号或未公开营销预算..."></textarea>
+                  <span class="field-hint">将附加到系统安全护栏提示词中，即时生效于所有新提问</span>
+                </label>
+              </div>
+            </div>
+
+            <!-- Section B: MCP 管控 -->
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <h2 class="card-title">MCP 管控</h2>
+                  <p class="card-desc">全局启停外部 MCP 服务，或按工具名精确禁用特定 MCP 工具</p>
+                </div>
+              </div>
+
+              <div class="toggle-list">
+                <div class="toggle-row">
+                  <div class="toggle-info">
+                    <div class="toggle-title">CodeGraph MCP</div>
+                    <div class="toggle-desc">允许通过 CodeGraph 图谱检索项目代码调用链、类结构与源码符号</div>
+                  </div>
+                  <label class="switch">
+                    <input type="checkbox" id="settingMcpCodegraph" />
+                    <span class="slider"></span>
+                  </label>
+                </div>
+
+                <div class="toggle-row">
+                  <div class="toggle-info">
+                    <div class="toggle-title">Kylin MCP</div>
+                    <div class="toggle-desc">允许通过 Kylin MCP 查询营销业务数据指标与元数据</div>
+                  </div>
+                  <label class="switch">
+                    <input type="checkbox" id="settingMcpKylin" />
+                    <span class="slider"></span>
+                  </label>
+                </div>
+              </div>
+
+              <div class="form-grid" style="margin-top:16px;">
+                <label class="form-field form-field-full">
+                  <span class="field-label">禁用具体 MCP 工具列表（disabledTools）</span>
+                  <textarea id="settingDisabledTools" rows="3" placeholder="每行一个或使用逗号分隔，例如：&#10;mcp__kylin__execute_raw_sql&#10;mcp__codegraph__write_*"></textarea>
+                  <span class="field-hint">支持工具全名或前缀通配符，配置后在工具白名单与执行拦截层双重生效</span>
+                </label>
+              </div>
+            </div>
+
+            <!-- Section C: 代码内容管控 -->
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <h2 class="card-title">代码内容管控</h2>
+                  <p class="card-desc">限制 AI 读取本地项目源码的范围，并拦截敏感文件与密钥关键词</p>
+                </div>
+              </div>
+
+              <div class="toggle-list">
+                <div class="toggle-row">
+                  <div class="toggle-info">
+                    <div class="toggle-title">允许读取项目源码（allowCodeRead）</div>
+                    <div class="toggle-desc">关闭后将拦截对项目代码目录的 Read / Glob / Grep 操作（仅允许检索知识库）</div>
+                  </div>
+                  <label class="switch">
+                    <input type="checkbox" id="settingAllowCodeRead" />
+                    <span class="slider"></span>
+                  </label>
+                </div>
+              </div>
+
+              <div class="form-grid" style="margin-top:16px;">
+                <label class="form-field">
+                  <span class="field-label">允许读取的源码目录白名单（allowedCodePaths）</span>
+                  <textarea id="settingAllowedCodePaths" rows="4" placeholder="每行一个绝对路径，例如：&#10;C:/Users/pc/IdeaProjects/demo"></textarea>
+                  <span class="field-hint">仅当开启「允许读取项目源码」时生效，每行填写一个目录路径</span>
+                </label>
+
+                <label class="form-field">
+                  <span class="field-label">敏感路径 / 文件关键词黑名单（blockedPathPatterns）</span>
+                  <textarea id="settingBlockedPathPatterns" rows="4" placeholder="每行一个关键词，例如：&#10;.env&#10;secret&#10;password&#10;application-prod&#10;id_rsa"></textarea>
+                  <span class="field-hint">任何路径包含这些关键词的读取/搜索请求都将被强制拒绝</span>
+                </label>
+              </div>
+            </div>
+
+            <div class="settings-actions">
+              <button type="button" class="btn btn-secondary" id="resetSettingsBtn">重置未保存更改</button>
+              <button type="submit" class="btn btn-primary" id="saveSettingsBtn">保存配置</button>
+            </div>
+          </form>
+        </section>
+      </div>
+    </main>
+  </div>
+
+  <!-- 模态框 1：问答详情 -->
+  <div class="modal-overlay" id="qaDetailModal" style="display:none;" role="dialog" aria-modal="true" aria-labelledby="qaDetailTitle">
+    <div class="modal-card modal-lg">
+      <div class="modal-header">
+        <div>
+          <h3 class="modal-title" id="qaDetailTitle">问答审计详情</h3>
+          <div class="modal-meta" id="qaDetailMeta"></div>
+        </div>
+        <button class="icon-btn" data-close-modal="qaDetailModal" type="button" title="关闭">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+      <div class="modal-body" id="qaDetailBody"></div>
+      <div class="modal-footer">
+        <button class="btn btn-secondary" data-close-modal="qaDetailModal" type="button">关闭</button>
+        <button class="btn btn-primary" id="detailPublishWikiBtn" type="button">更新到 Wiki</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 模态框 2：沉淀至 Wiki -->
+  <div class="modal-overlay" id="publishWikiModal" style="display:none;" role="dialog" aria-modal="true" aria-labelledby="publishWikiTitle">
+    <div class="modal-card modal-lg">
+      <div class="modal-header">
+        <div>
+          <h3 class="modal-title" id="publishWikiTitle">沉淀问答到 Obsidian Wiki</h3>
+          <div class="modal-meta" id="publishWikiSub">审核并编辑后写入营销知识库，并自动更新 index.md 与 log.md</div>
+        </div>
+        <button class="icon-btn" data-close-modal="publishWikiModal" type="button" title="关闭">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+      <form id="publishWikiForm">
+        <div class="modal-body">
+          <input type="hidden" id="publishQaLogId" />
+          <div class="form-grid">
+            <label class="form-field form-field-full">
+              <span class="field-label">文档标题（title）</span>
+              <input type="text" id="publishTitle" required placeholder="输入清晰简洁的知识库标题" />
+            </label>
+
+            <label class="form-field">
+              <span class="field-label">知识分类（category）</span>
+              <select id="publishCategory" required>
+                <option value="traces">问题排查（traces）</option>
+                <option value="concepts">业务概念（concepts）</option>
+                <option value="synthesis">综合方案（synthesis）</option>
+                <option value="entities">系统实体（entities）</option>
+              </select>
+            </label>
+
+            <label class="form-field">
+              <span class="field-label">标签（tags，逗号分隔）</span>
+              <input type="text" id="publishTags" placeholder="例如：优惠券, 核销, 算价规则" />
+            </label>
+
+            <label class="form-field form-field-full">
+              <span class="field-label">Markdown 正文内容（content）</span>
+              <textarea id="publishContent" rows="13" required class="mono-textarea" placeholder="支持标准 Markdown 格式..."></textarea>
+            </label>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button class="btn btn-secondary" data-close-modal="publishWikiModal" type="button">取消</button>
+          <button class="btn btn-primary" id="confirmPublishWikiBtn" type="submit">确认写入 Wiki</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script src="/admin.js"></script>
+</body>
+</html>

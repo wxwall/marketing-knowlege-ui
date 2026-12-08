@@ -1,0 +1,13 @@
+{
+  "name": "marketing-knowledge-ui",
+  "version": "1.0.0",
+  "description": "Marketing Knowledge AI Chat & Admin Governance Platform powered by Claude Agent SDK",
+  "type": "module",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "@anthropic-ai/claude-agent-sdk": "latest",
+    "express": "^5.1.0"
+  }
+}
