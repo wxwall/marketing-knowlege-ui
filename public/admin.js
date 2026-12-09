@@ -284,7 +284,7 @@
   }
 
   async function apiFetch(url, options = {}) {
-    const res = await fetch(url, options);
+    const res = await fetch(url, { credentials: "same-origin", ...options });
     let data = null;
     try {
       data = await res.json();
@@ -292,12 +292,8 @@
       data = null;
     }
     if (!res.ok) {
-      if (res.status === 401 || res.status === 403) {
-        showAuthGate(
-          res.status === 401 ? "登录会话已失效" : "无管理员访问权限",
-          data?.error || "请返回问答系统重新登录管理员账号。",
-          "返回问答系统"
-        );
+      if (res.status === 401) {
+        showAdminPasswordGate();
       }
       throw new Error(data?.error || `请求失败 (HTTP ${res.status})`);
     }
