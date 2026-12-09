@@ -10,12 +10,12 @@
   <!-- Toast 通知容器 -->
   <div class="toast-container" id="toastContainer" aria-live="polite"></div>
 
-  <!-- 鉴权拦截 / 无权限 / 密码验证视图 -->
+  <!-- 后台管理密码登录视图 -->
   <div class="auth-gate" id="authGate" style="display:none;">
     <div class="auth-gate-card">
       <div class="gate-logo">M</div>
-      <h1 id="authGateTitle">正在验证管理员权限...</h1>
-      <p id="authGateDesc">请稍候，系统正在检查您的登录状态与管理员角色。</p>
+      <h1 id="authGateTitle">管理后台登录</h1>
+      <p id="authGateDesc">请输入后台管理密码以进入控制台</p>
       <form id="adminPassForm" style="display:none; margin-top:16px; text-align:left;">
         <input
           type="password"
@@ -27,7 +27,7 @@
         />
         <div id="adminPassError" style="display:none; color:#b91c1c; font-size:12.5px; margin-bottom:10px;"></div>
         <div style="display:flex; gap:8px;">
-          <button type="submit" class="btn btn-primary" style="flex:1;">验证并进入后台</button>
+          <button type="submit" class="btn btn-primary" style="flex:1;">登录管理后台</button>
           <a href="/" class="btn btn-secondary">返回</a>
         </div>
       </form>

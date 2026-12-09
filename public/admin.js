@@ -1220,13 +1220,13 @@
   });
 
   adminLogoutBtn.addEventListener("click", async () => {
-    await fetch("/api/auth/logout", { method: "POST" }).catch(() => {});
-    window.location.href = "/";
+    await fetch("/api/admin/auth/logout", { method: "POST" }).catch(() => {});
+    showAdminPasswordGate();
   });
 
-  function showAdminPasswordGate(user) {
-    authGateTitleEl.textContent = "后台管理密码验证";
-    authGateDescEl.textContent = `当前账号「${user.name || user.userId}」，请输入后台管理密码以进入控制台。`;
+  function showAdminPasswordGate() {
+    authGateTitleEl.textContent = "管理后台登录";
+    authGateDescEl.textContent = "请输入后台管理密码以进入控制台";
     authGateActionsEl.style.display = "none";
     adminPassForm.style.display = "block";
     adminPassError.style.display = "none";
@@ -1236,21 +1236,11 @@
     setTimeout(() => adminPassInput.focus(), 50);
   }
 
-  function enterAdminConsole(user) {
-    currentAdmin = user;
-    adminNameEl.textContent = currentAdmin.name || currentAdmin.userId;
-    adminUserIdEl.textContent = `ID: ${currentAdmin.userId}`;
-    if (currentAdmin.avatar) {
-      adminAvatarEl.innerHTML = `<img src="${escapeHtml(currentAdmin.avatar)}" alt="" />`;
-    } else {
-      adminAvatarEl.textContent = (
-        currentAdmin.name ||
-        currentAdmin.userId ||
-        "A"
-      )
-        .slice(0, 1)
-        .toUpperCase();
-    }
+  function enterAdminConsole() {
+    currentAdmin = { userId: "admin", name: "管理员" };
+    adminNameEl.textContent = "管理员";
+    adminUserIdEl.textContent = "独立密码登录";
+    adminAvatarEl.textContent = "A";
 
     adminPassForm.style.display = "none";
     authGateEl.style.display = "none";
@@ -1275,9 +1265,9 @@
         adminPassInput.select();
         return;
       }
-      await enterAdminConsole(currentAdmin);
+      await enterAdminConsole();
     } catch (err) {
-      adminPassError.textContent = `验证失败：${err.message}`;
+      adminPassError.textContent = `登录失败：${err.message}`;
       adminPassError.style.display = "block";
     }
   });
@@ -1286,37 +1276,18 @@
   async function init() {
     authGateEl.style.display = "flex";
     try {
-      const res = await fetch("/api/auth/me");
-      const authInfo = await res.json();
-
-      if (!authInfo?.authenticated || !authInfo.user) {
-        adminPassForm.style.display = "none";
-        showAuthGate(
-          "请先登录",
-          "您尚未登录营销知识库 AI，请先返回主页面完成登录。",
-          "前往登录"
-        );
+      const res = await fetch("/api/admin/auth/status");
+      const status = await res.json();
+      if (!status?.authenticated) {
+        showAdminPasswordGate();
         return;
       }
-
-      currentAdmin = authInfo.user;
-
-      const isAdmin = Boolean(
-        authInfo.isAdmin || authInfo.user?.role === "admin"
-      );
-
-      // 只要已登录，未验证后台密码时直接展示密码输入框；输入正确密码后自动解锁并晋升管理员
-      if (!authInfo.adminPassVerified || !isAdmin) {
-        showAdminPasswordGate(authInfo.user);
-        return;
-      }
-
-      await enterAdminConsole(authInfo.user);
+      await enterAdminConsole();
     } catch (err) {
       adminPassForm.style.display = "none";
       showAuthGate(
         "无法连接服务",
-        `权限检查失败：${err.message}`,
+        `连接失败：${err.message}`,
         "返回问答系统"
       );
     }

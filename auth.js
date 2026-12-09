@@ -150,7 +150,14 @@ export function verifyAdminPassword(input) {
   return crypto.timingSafeEqual(a, b);
 }
 
-export function setAdminPassCookie(res, userId) {
+export function clearAdminPassCookie(res) {
+  res.append(
+    "Set-Cookie",
+    `${ADMIN_PASS_COOKIE_NAME}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`
+  );
+}
+
+export function setAdminPassCookie(res, userId = "admin") {
   const payload = {
     userId: userId || "admin",
     iat: Date.now(),
@@ -165,7 +172,7 @@ export function setAdminPassCookie(res, userId) {
   );
 }
 
-export function hasValidAdminPass(req, expectedUserId) {
+export function hasValidAdminPass(req) {
   const cookies = parseCookies(req);
   const token = cookies[ADMIN_PASS_COOKIE_NAME];
   if (!token || typeof token !== "string") return false;
@@ -181,9 +188,6 @@ export function hasValidAdminPass(req, expectedUserId) {
   try {
     const payload = JSON.parse(Buffer.from(b64, "base64url").toString("utf-8"));
     if (payload.exp && Date.now() > payload.exp) return false;
-    if (expectedUserId && payload.userId && payload.userId !== expectedUserId) {
-      return false;
-    }
     return true;
   } catch {
     return false;

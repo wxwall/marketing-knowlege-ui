@@ -19,6 +19,7 @@ import {
   resetUserQuota,
   verifyAdminPassword,
   setAdminPassCookie,
+  clearAdminPassCookie,
   hasValidAdminPass,
 } from "./auth.js";
 import {
@@ -73,20 +74,16 @@ function requireAuth(req, res, next) {
   next();
 }
 
-// 管理员鉴权中间件（同时校验管理员身份 + 固定后台管理密码）
+// 管理员鉴权中间件（独立固定密码登录态，不依赖前端企微登录）
 function requireAdmin(req, res, next) {
-  requireAuth(req, res, () => {
-    if (!isUserAdmin(req.user.userId)) {
-      return res.status(403).json({ error: "仅管理员可访问此功能" });
-    }
-    if (!hasValidAdminPass(req, req.user.userId)) {
-      return res.status(403).json({
-        error: "请先输入后台管理密码",
-        code: "ADMIN_PASSWORD_REQUIRED",
-      });
-    }
-    next();
-  });
+  if (!hasValidAdminPass(req)) {
+    return res.status(401).json({
+      error: "请先输入后台管理密码登录",
+      code: "ADMIN_PASSWORD_REQUIRED",
+    });
+  }
+  req.user = getRequestUser(req) || { userId: "admin", name: "管理员", role: "admin" };
+  next();
 }
 
 // 后台管理页面
@@ -121,9 +118,7 @@ app.get("/api/auth/me", (req, res) => {
   res.json({
     authenticated: Boolean(user),
     isAdmin: adminFlag,
-    adminPassVerified: Boolean(
-      user && adminFlag && hasValidAdminPass(req, user.userId)
-    ),
+    adminPassVerified: hasValidAdminPass(req),
     user: user
       ? {
           userId: user.userId,
@@ -218,18 +213,25 @@ app.post("/api/auth/logout", (_req, res) => {
   res.json({ ok: true });
 });
 
-// 后台管理固定密码校验接口（输入正确固定密码即可解锁后台并自动授予当前账号管理员权限）
-app.post("/api/admin/auth/verify", requireAuth, (req, res) => {
+// 后台管理独立状态检查
+app.get("/api/admin/auth/status", (req, res) => {
+  res.json({ authenticated: hasValidAdminPass(req) });
+});
+
+// 后台管理独立固定密码登录接口（无需先登录前台）
+app.post("/api/admin/auth/verify", (req, res) => {
   const { password } = req.body || {};
   if (!verifyAdminPassword(password)) {
     return res.status(403).json({ error: "后台管理密码错误" });
   }
-  upsertUserRecord(req.user);
-  if (!isUserAdmin(req.user.userId)) {
-    updateUserRecord(req.user.userId, { role: "admin" });
-  }
-  setAdminPassCookie(res, req.user.userId);
-  res.json({ ok: true, isAdmin: true });
+  setAdminPassCookie(res, "admin");
+  res.json({ ok: true });
+});
+
+// 后台管理退出登录
+app.post("/api/admin/auth/logout", (_req, res) => {
+  clearAdminPassCookie(res);
+  res.json({ ok: true });
 });
 
 // 返回可选模型列表与思考等级配置（融合后台配置默认值）
