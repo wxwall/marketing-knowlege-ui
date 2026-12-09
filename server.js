@@ -111,7 +111,11 @@ app.get("/api/health", (_req, res) => {
 app.get("/api/auth/me", (req, res) => {
   const user = getRequestUser(req);
   const adminSettings = getAdminSettings();
-  const record = user ? getUserRecord(user.userId) : null;
+  let record = user ? getUserRecord(user.userId) : null;
+  // 若浏览器保留了有效 Cookie 但本地 data/admin.json 为空，自动补录用户档案
+  if (user && !record) {
+    record = upsertUserRecord(user);
+  }
   const adminFlag = Boolean(user && isUserAdmin(user.userId));
   const role = record?.role || (adminFlag ? "admin" : "user");
   res.json({
@@ -214,17 +218,18 @@ app.post("/api/auth/logout", (_req, res) => {
   res.json({ ok: true });
 });
 
-// 后台管理固定密码校验接口
+// 后台管理固定密码校验接口（输入正确固定密码即可解锁后台并自动授予当前账号管理员权限）
 app.post("/api/admin/auth/verify", requireAuth, (req, res) => {
-  if (!isUserAdmin(req.user.userId)) {
-    return res.status(403).json({ error: "仅管理员可访问管理后台" });
-  }
   const { password } = req.body || {};
   if (!verifyAdminPassword(password)) {
     return res.status(403).json({ error: "后台管理密码错误" });
   }
+  upsertUserRecord(req.user);
+  if (!isUserAdmin(req.user.userId)) {
+    updateUserRecord(req.user.userId, { role: "admin" });
+  }
   setAdminPassCookie(res, req.user.userId);
-  res.json({ ok: true });
+  res.json({ ok: true, isAdmin: true });
 });
 
 // 返回可选模型列表与思考等级配置（融合后台配置默认值）

@@ -1299,22 +1299,14 @@
         return;
       }
 
+      currentAdmin = authInfo.user;
+
       const isAdmin = Boolean(
         authInfo.isAdmin || authInfo.user?.role === "admin"
       );
-      if (!isAdmin) {
-        adminPassForm.style.display = "none";
-        showAuthGate(
-          "无管理员权限",
-          `当前账号「${authInfo.user.name || authInfo.user.userId}」不是管理员，无法访问管理控制台。`,
-          "返回问答系统"
-        );
-        return;
-      }
 
-      currentAdmin = authInfo.user;
-
-      if (!authInfo.adminPassVerified) {
+      // 只要已登录，未验证后台密码时直接展示密码输入框；输入正确密码后自动解锁并晋升管理员
+      if (!authInfo.adminPassVerified || !isAdmin) {
         showAdminPasswordGate(authInfo.user);
         return;
       }
