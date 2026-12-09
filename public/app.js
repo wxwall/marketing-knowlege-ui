@@ -1,14 +1,8 @@
 (() => {
   const loginScreenEl = document.getElementById("loginScreen");
   const loginSubtitleEl = document.getElementById("loginSubtitle");
-  const wecomQrPanelEl = document.getElementById("wecomQrPanel");
-  const wecomQrFrameEl = document.getElementById("wecomQrFrame");
-  const wecomJumpLinkEl = document.getElementById("wecomJumpLink");
-  const refreshQrBtn = document.getElementById("refreshQrBtn");
-  const devLoginPanelEl = document.getElementById("devLoginPanel");
-  const devLoginForm = document.getElementById("devLoginForm");
-  const devUserIdInput = document.getElementById("devUserId");
-  const devUserNameInput = document.getElementById("devUserName");
+  const loginForm = document.getElementById("loginForm");
+  const loginNameInput = document.getElementById("loginNameInput");
   const loginErrorEl = document.getElementById("loginError");
 
   const appEl = document.getElementById("app");
@@ -259,20 +253,6 @@
     }
   }
 
-  async function loadWecomQr() {
-    loginErrorEl.style.display = "none";
-    try {
-      const res = await fetch("/api/auth/wecom/url");
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "获取二维码失败");
-      wecomQrFrameEl.src = data.url;
-      wecomJumpLinkEl.href = data.url;
-    } catch (err) {
-      loginErrorEl.textContent = err.message;
-      loginErrorEl.style.display = "block";
-    }
-  }
-
   function showLoginScreen(authInfo) {
     currentUser = null;
     currentQuota = null;
@@ -280,22 +260,10 @@
     if (adminConsoleLinkEl) adminConsoleLinkEl.style.display = "none";
     appEl.style.display = "none";
     loginScreenEl.style.display = "flex";
+    loginErrorEl.style.display = "none";
     const limit = authInfo?.dailyLimit || 10;
-    loginSubtitleEl.textContent = `请使用企业微信扫码登录 · 每人每日 ${limit} 次问答额度`;
-
-    if (authInfo?.wecomConfigured) {
-      wecomQrPanelEl.style.display = "block";
-      devLoginPanelEl.style.display = "none";
-      loadWecomQr();
-    } else {
-      wecomQrPanelEl.style.display = "none";
-      devLoginPanelEl.style.display = authInfo?.allowDevMock ? "block" : "none";
-      if (!authInfo?.allowDevMock) {
-        loginErrorEl.textContent =
-          "尚未配置企业微信登录参数，请联系管理员在 .env 中配置 WECOM_CORP_ID / WECOM_AGENT_ID / WECOM_SECRET。";
-        loginErrorEl.style.display = "block";
-      }
-    }
+    loginSubtitleEl.textContent = `输入您的姓名即可开始使用 · 每人每日 ${limit} 次问答额度`;
+    setTimeout(() => loginNameInput?.focus(), 50);
   }
 
   async function enterChatApp() {
@@ -1159,31 +1127,24 @@
     }
   }
 
-  refreshQrBtn.addEventListener("click", loadWecomQr);
-
-  devLoginForm.addEventListener("submit", async (e) => {
+  loginForm.addEventListener("submit", async (e) => {
     e.preventDefault();
     loginErrorEl.style.display = "none";
-    const userId = devUserIdInput.value.trim();
-    const name = devUserNameInput.value.trim();
+    const name = loginNameInput.value.trim();
+    if (!name) return;
     try {
-      const res = await fetch("/api/auth/dev-login", {
+      const res = await fetch("/api/auth/login", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ userId, name }),
+        body: JSON.stringify({ name }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "登录失败");
       currentUser = data.user;
       currentQuota = data.quota;
-      if (typeof data.isAdmin === "boolean") {
-        isCurrentUserAdmin = data.isAdmin;
-      } else {
-        const me = await apiGetAuthMe().catch(() => null);
-        isCurrentUserAdmin = Boolean(
-          me?.isAdmin || data.user?.role === "admin"
-        );
-      }
+      isCurrentUserAdmin = Boolean(
+        data.isAdmin || data.user?.role === "admin"
+      );
       await enterChatApp();
     } catch (err) {
       loginErrorEl.textContent = err.message;

@@ -2,7 +2,7 @@ import fs from "fs";
 import path from "path";
 import crypto from "crypto";
 import { fileURLToPath } from "url";
-import { getAdminSettings, getUserRecord } from "./adminStore.js";
+import { getAdminSettings, getUserRecord, listUsers } from "./adminStore.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ENV_FILE = path.join(__dirname, ".env");
@@ -35,19 +35,27 @@ export function loadDotEnv() {
 loadDotEnv();
 
 export const AUTH_CONFIG = {
-  corpId: process.env.WECOM_CORP_ID || "",
-  agentId: process.env.WECOM_AGENT_ID || "",
-  secret: process.env.WECOM_SECRET || "",
-  redirectUri: process.env.WECOM_REDIRECT_URI || "",
   dailyLimit: Number(process.env.DAILY_LIMIT || 10),
   sessionSecret:
-    process.env.SESSION_SECRET || "marketing-kb-wecom-session-secret-v1",
+    process.env.SESSION_SECRET || "marketing-kb-session-secret-v1",
   adminPassword: process.env.ADMIN_PASSWORD || "wxw461092038",
-  allowDevMock: process.env.AUTH_DEV_MOCK !== "false",
 };
 
-export function isWecomConfigured() {
-  return Boolean(AUTH_CONFIG.corpId && AUTH_CONFIG.agentId && AUTH_CONFIG.secret);
+// 根据用户名查找已有 userId（保证同名用户重登保留历史会话和当日额度），否则自动生成唯一 userId
+export function resolveOrCreateUserIdByName(name) {
+  const cleanName = String(name || "").trim();
+  const existing = listUsers().find(
+    (u) => String(u.name || "").trim() === cleanName
+  );
+  if (existing && existing.userId) {
+    return existing.userId;
+  }
+  const hash = crypto
+    .createHash("sha256")
+    .update(`${cleanName}:${Date.now()}:${crypto.randomBytes(4).toString("hex")}`)
+    .digest("hex")
+    .slice(0, 8);
+  return `u_${hash}`;
 }
 
 // ================= Signed Cookie Session =================
@@ -66,7 +74,7 @@ export function createSessionToken(user) {
     userId: user.userId,
     name: user.name,
     avatar: user.avatar || "",
-    provider: user.provider || "wecom",
+    provider: user.provider || "local",
     iat: Date.now(),
     exp: Date.now() + 7 * 24 * 60 * 60 * 1000, // 7 天有效
   };
@@ -194,114 +202,7 @@ export function hasValidAdminPass(req) {
   }
 }
 
-// ================= WeCom OAuth2 QR Login =================
-const pendingStates = new Map(); // state -> expireAt
-
-export function createOAuthState() {
-  const now = Date.now();
-  // 清理过期 state
-  for (const [k, exp] of pendingStates.entries()) {
-    if (exp < now) pendingStates.delete(k);
-  }
-  const state = crypto.randomBytes(16).toString("hex");
-  pendingStates.set(state, now + 10 * 60 * 1000); // 10 分钟有效
-  return state;
-}
-
-export function consumeOAuthState(state) {
-  if (!state) return false;
-  const exp = pendingStates.get(state);
-  pendingStates.delete(state);
-  return Boolean(exp && exp >= Date.now());
-}
-
-export function buildWecomQrUrl(req) {
-  const state = createOAuthState();
-  const origin = `${req.protocol}://${req.get("host")}`;
-  const redirectUri =
-    AUTH_CONFIG.redirectUri || `${origin}/api/auth/wecom/callback`;
-
-  const params = new URLSearchParams({
-    login_type: "CorpApp",
-    appid: AUTH_CONFIG.corpId,
-    agentid: AUTH_CONFIG.agentId,
-    redirect_uri: redirectUri,
-    state,
-  });
-
-  return {
-    state,
-    redirectUri,
-    url: `https://login.work.weixin.qq.com/wwlogin/sso/login?${params.toString()}`,
-  };
-}
-
-let cachedAccessToken = null;
-let cachedAccessTokenExp = 0;
-
-async function getWecomAccessToken() {
-  if (cachedAccessToken && Date.now() < cachedAccessTokenExp) {
-    return cachedAccessToken;
-  }
-  const url = `https://qyapi.weixin.qq.com/cgi-bin/gettoken?corpid=${encodeURIComponent(
-    AUTH_CONFIG.corpId
-  )}&corpsecret=${encodeURIComponent(AUTH_CONFIG.secret)}`;
-
-  const res = await fetch(url);
-  const data = await res.json();
-  if (data.errcode !== 0 || !data.access_token) {
-    throw new Error(`获取企微 access_token 失败: ${data.errmsg || data.errcode}`);
-  }
-  cachedAccessToken = data.access_token;
-  cachedAccessTokenExp = Date.now() + Math.max((data.expires_in || 7200) - 200, 60) * 1000;
-  return cachedAccessToken;
-}
-
-export async function exchangeWecomCodeForUser(code) {
-  const accessToken = await getWecomAccessToken();
-
-  // 1. 用 code 换取 userid
-  const infoRes = await fetch(
-    `https://qyapi.weixin.qq.com/cgi-bin/auth/getuserinfo?access_token=${encodeURIComponent(
-      accessToken
-    )}&code=${encodeURIComponent(code)}`
-  );
-  const info = await infoRes.json();
-  if (info.errcode !== 0) {
-    throw new Error(`企微鉴权失败: ${info.errmsg || info.errcode}`);
-  }
-  const userId = info.userid || info.UserId;
-  if (!userId) {
-    throw new Error("未获取到企业成员 UserId（非本企业成员无法登录）");
-  }
-
-  // 2. 用 userid 获取姓名与头像
-  let name = userId;
-  let avatar = "";
-  try {
-    const detailRes = await fetch(
-      `https://qyapi.weixin.qq.com/cgi-bin/user/get?access_token=${encodeURIComponent(
-        accessToken
-      )}&userid=${encodeURIComponent(userId)}`
-    );
-    const detail = await detailRes.json();
-    if (detail.errcode === 0) {
-      name = detail.name || userId;
-      avatar = detail.avatar || detail.thumb_avatar || "";
-    }
-  } catch (err) {
-    console.warn("[wecom] 获取成员详情失败，回退使用 userId:", err.message);
-  }
-
-  return {
-    userId,
-    name,
-    avatar,
-    provider: "wecom",
-  };
-}
-
-// ================= Daily Quota (10/day per userId) =================
+// ================= Daily Quota =================
 function ensureQuotaFile() {
   if (!fs.existsSync(DATA_DIR)) {
     fs.mkdirSync(DATA_DIR, { recursive: true });

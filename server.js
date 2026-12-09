@@ -4,16 +4,13 @@ import path from "path";
 import { fileURLToPath } from "url";
 import {
   AUTH_CONFIG,
-  isWecomConfigured,
+  resolveOrCreateUserIdByName,
   getRequestUser,
   parseCookies,
   verifySessionToken,
   isUserDisabled,
   setSessionCookie,
   clearSessionCookie,
-  buildWecomQrUrl,
-  consumeOAuthState,
-  exchangeWecomCodeForUser,
   getUserQuota,
   consumeUserQuota,
   resetUserQuota,
@@ -65,7 +62,7 @@ function requireAuth(req, res, next) {
   const cookies = parseCookies(req);
   const user = verifySessionToken(cookies.mkb_session);
   if (!user) {
-    return res.status(401).json({ error: "请先通过企业微信扫码登录" });
+    return res.status(401).json({ error: "请先输入用户名登录" });
   }
   if (isUserDisabled(user.userId)) {
     return res.status(403).json({ error: "当前账号已被管理员禁用，请联系管理员" });
@@ -99,7 +96,6 @@ app.get("/api/health", (_req, res) => {
     codegraphProjectRoot:
       adminSettings.codeControls?.allowedCodePaths?.[0] ||
       CONFIG.codegraphProjectRoot,
-    wecomConfigured: isWecomConfigured(),
     dailyLimit: adminSettings.dailyLimit,
   });
 });
@@ -109,7 +105,6 @@ app.get("/api/auth/me", (req, res) => {
   const user = getRequestUser(req);
   const adminSettings = getAdminSettings();
   let record = user ? getUserRecord(user.userId) : null;
-  // 若浏览器保留了有效 Cookie 但本地 data/admin.json 为空，自动补录用户档案
   if (user && !record) {
     record = upsertUserRecord(user);
   }
@@ -124,76 +119,41 @@ app.get("/api/auth/me", (req, res) => {
           userId: user.userId,
           name: user.name,
           avatar: user.avatar || "",
-          provider: user.provider || "wecom",
+          provider: user.provider || "local",
           role,
           isAdmin: adminFlag,
         }
       : null,
     quota: user ? getUserQuota(user.userId) : null,
-    wecomConfigured: isWecomConfigured(),
-    allowDevMock: !isWecomConfigured() && AUTH_CONFIG.allowDevMock,
     dailyLimit: adminSettings.dailyLimit,
   });
 });
 
-// 获取企业微信扫码登录 URL
-app.get("/api/auth/wecom/url", (req, res) => {
-  if (!isWecomConfigured()) {
-    return res.status(400).json({
-      error: "尚未配置企业微信登录参数（WECOM_CORP_ID / WECOM_AGENT_ID / WECOM_SECRET）",
-    });
+// 简洁用户名登录（自动生成/复用 userId）
+app.post("/api/auth/login", (req, res) => {
+  const { name } = req.body || {};
+  const cleanName = String(name || "").trim();
+  if (!cleanName) {
+    return res.status(400).json({ error: "请输入您的姓名或用户名" });
   }
-  const qr = buildWecomQrUrl(req);
-  res.json(qr);
-});
+  if (cleanName.length > 32) {
+    return res.status(400).json({ error: "用户名长度不能超过 32 个字符" });
+  }
 
-// 企业微信扫码回调
-app.get("/api/auth/wecom/callback", async (req, res) => {
-  const { code, state } = req.query || {};
-  if (!code || !state || !consumeOAuthState(String(state))) {
-    return res
-      .status(400)
-      .send("企业微信登录状态已过期或无效，请返回首页重新扫码。");
-  }
-  try {
-    const user = await exchangeWecomCodeForUser(String(code));
-    const record = upsertUserRecord(user);
-    if (record && record.enabled === false) {
-      clearSessionCookie(res);
-      return res.status(403).send("当前账号已被管理员禁用，请联系管理员。");
-    }
-    setSessionCookie(res, user);
-    res.redirect("/");
-  } catch (err) {
-    console.error("[wecom callback error]", err);
-    res
-      .status(500)
-      .send(`企业微信登录失败：${err?.message || "未知错误"}`);
-  }
-});
-
-// 本地开发模拟登录（仅在未配置企业微信参数且 AUTH_DEV_MOCK !== "false" 时启用）
-app.post("/api/auth/dev-login", (req, res) => {
-  if (isWecomConfigured() || !AUTH_CONFIG.allowDevMock) {
-    return res.status(403).json({ error: "当前已启用企业微信正式扫码登录" });
-  }
-  const { userId, name } = req.body || {};
-  const cleanId = String(userId || "").trim();
-  const cleanName = String(name || cleanId).trim();
-  if (!cleanId) {
-    return res.status(400).json({ error: "请输入用户 ID" });
-  }
+  const userId = resolveOrCreateUserIdByName(cleanName);
   const user = {
-    userId: cleanId,
-    name: cleanName || cleanId,
+    userId,
+    name: cleanName,
     avatar: "",
-    provider: "dev-mock",
+    provider: "local",
   };
+
   const record = upsertUserRecord(user);
   if (record && record.enabled === false) {
     clearSessionCookie(res);
     return res.status(403).json({ error: "当前账号已被管理员禁用，请联系管理员" });
   }
+
   setSessionCookie(res, user);
   const adminFlag = isUserAdmin(user.userId);
   res.json({
@@ -686,12 +646,6 @@ app.listen(PORT, () => {
   console.log(`   本机访问: http://localhost:${PORT}`);
   console.log(`   后台管理: http://localhost:${PORT}/admin`);
   console.log(`   知识库目录: ${CONFIG.kbDir}`);
-  console.log(
-    `   登录模式: ${
-      isWecomConfigured()
-        ? "企业微信正式扫码登录"
-        : "待配置企微参数（已开启本地模拟登录）"
-    }`
-  );
+  console.log(`   登录模式: 用户名直接登录（自动生成 UserID）`);
   console.log(`   每日限额: 每人每天 ${adminSettings.dailyLimit} 次问答\n`);
 });

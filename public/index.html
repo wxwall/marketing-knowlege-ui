@@ -7,42 +7,27 @@
   <link rel="stylesheet" href="/styles.css" />
 </head>
 <body>
-  <!-- 企业微信扫码登录页（未登录时展示） -->
+  <!-- 用户名登录页（未登录时展示） -->
   <div class="login-screen" id="loginScreen" style="display:none;">
     <div class="login-card">
       <div class="welcome-logo" style="margin-bottom:14px;">M</div>
       <h1>营销知识库 AI</h1>
-      <p class="login-subtitle" id="loginSubtitle">请使用企业微信扫码登录 · 每人每日 10 次问答额度</p>
+      <p class="login-subtitle" id="loginSubtitle">输入您的姓名即可开始使用 · 每人每日 10 次问答额度</p>
 
-      <!-- 企业微信正式扫码区 -->
-      <div id="wecomQrPanel" style="display:none;">
-        <div class="qr-frame-wrap">
-          <iframe id="wecomQrFrame" title="企业微信扫码登录" frameborder="0" scrolling="no"></iframe>
-        </div>
-        <div class="qr-actions">
-          <a class="qr-link-btn" id="wecomJumpLink" href="#" target="_self">跳转到企业微信登录页</a>
-          <button class="qr-refresh-btn" id="refreshQrBtn" type="button">刷新二维码</button>
-        </div>
-      </div>
-
-      <!-- 未配置企业微信参数时的提示 + 本地调试登录 -->
-      <div id="devLoginPanel" style="display:none;">
-        <div class="wecom-notice">
-          <strong>企业微信扫码尚未配置</strong><br />
-          请在项目根目录新建 <code>.env</code> 文件并填入 <code>WECOM_CORP_ID</code>、<code>WECOM_AGENT_ID</code>、<code>WECOM_SECRET</code> 后重启服务即可开启正式扫码。
-        </div>
-        <form class="dev-login-form" id="devLoginForm">
-          <label>
-            <span>测试用户 ID（模拟企微 UserID）</span>
-            <input type="text" id="devUserId" placeholder="例如：zhangsan" required />
-          </label>
-          <label>
-            <span>用户名（模拟企微姓名）</span>
-            <input type="text" id="devUserName" placeholder="例如：张三" required />
-          </label>
-          <button type="submit" class="dev-login-submit">本地体验登录</button>
-        </form>
-      </div>
+      <form class="dev-login-form" id="loginForm">
+        <label>
+          <span>用户名 / 姓名</span>
+          <input
+            type="text"
+            id="loginNameInput"
+            placeholder="请输入您的姓名（例如：张三）"
+            maxlength="32"
+            autocomplete="name"
+            required
+          />
+        </label>
+        <button type="submit" class="dev-login-submit">进入系统</button>
+      </form>
 
       <div class="login-error" id="loginError" style="display:none;"></div>
     </div>
