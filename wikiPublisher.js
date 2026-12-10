@@ -19,8 +19,8 @@ const CATEGORY_INDEX_HEADERS = {
   synthesis: "## Synthesis（技术方案）",
 };
 
-function getKbDir() {
-  const settings = getAdminSettings();
+async function getKbDir() {
+  const settings = await getAdminSettings();
   return settings?.paths?.kbDir || process.env.KB_DIR || DEFAULT_KB_DIR;
 }
 
@@ -153,7 +153,7 @@ function appendLogMd(kbDir, { category, relativePath, title, summary, author, qa
   fs.writeFileSync(logPath, `${entry}\n${existing}`, "utf-8");
 }
 
-export function publishQaToWiki({
+export async function publishQaToWiki({
   title,
   category = "traces",
   tags = [],
@@ -178,7 +178,7 @@ export function publishQaToWiki({
     throw new Error("正文内容不能为空");
   }
 
-  const kbDir = getKbDir();
+  const kbDir = await getKbDir();
   const categoryDir = path.resolve(kbDir, "wiki", cleanCategory);
   fs.mkdirSync(categoryDir, { recursive: true });
 

@@ -158,7 +158,7 @@ const READONLY_SYSTEM_APPEND = [
   "3. 默认以清晰、易懂的产品/业务视角回答；若用户明确问技术实现，再结合文档或代码回答，且不摘抄大段源码。",
 ].join("\n");
 
-export function getClientConfig() {
+export async function getClientConfig() {
   const settingsPath = path.join(os.homedir(), ".claude", "settings.json");
   let settings = {};
   try {
@@ -214,7 +214,7 @@ export function getClientConfig() {
     { value: "max", label: "思考深度：极高 · Max" },
   ];
 
-  const adminSettings = getAdminSettings();
+  const adminSettings = await getAdminSettings();
 
   return {
     models,
@@ -286,8 +286,8 @@ export async function streamKnowledgeQuery({
   abortController,
   emit,
 }) {
-  const adminSettings = getAdminSettings();
-  const userRecord = userId ? getUserRecord(userId) : null;
+  const adminSettings = await getAdminSettings();
+  const userRecord = userId ? await getUserRecord(userId) : null;
 
   const mcpPerms = resolveUserMcpPermissions(adminSettings, userRecord);
   const enableCodegraph =

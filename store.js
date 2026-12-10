@@ -1,124 +1,136 @@
-import fs from "fs";
-import path from "path";
 import crypto from "crypto";
-import { fileURLToPath } from "url";
+import { query } from "./db.js";
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const DATA_DIR = path.join(__dirname, "data");
-const STORE_FILE = path.join(DATA_DIR, "conversations.json");
-
-function ensureStore() {
-  if (!fs.existsSync(DATA_DIR)) {
-    fs.mkdirSync(DATA_DIR, { recursive: true });
-  }
-  if (!fs.existsSync(STORE_FILE)) {
-    fs.writeFileSync(STORE_FILE, JSON.stringify({ conversations: [] }, null, 2), "utf-8");
-  }
-}
-
-function readAll() {
-  ensureStore();
+function safeParseMessages(str) {
+  if (!str) return [];
   try {
-    const raw = fs.readFileSync(STORE_FILE, "utf-8");
-    const parsed = JSON.parse(raw);
-    if (Array.isArray(parsed.conversations)) {
-      return parsed.conversations;
-    }
-  } catch (err) {
-    console.error("[store] 读取会话文件失败，使用空列表:", err.message);
+    const parsed = JSON.parse(str);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
   }
-  return [];
 }
 
-function writeAll(conversations) {
-  ensureStore();
-  fs.writeFileSync(
-    STORE_FILE,
-    JSON.stringify({ conversations }, null, 2),
-    "utf-8"
+function mapConversationSummary(row) {
+  return {
+    id: row.id,
+    ownerId: row.owner_id || null,
+    title: row.title || "新对话",
+    mode: row.mode || "all",
+    model: row.model || "",
+    effort: row.effort || "low",
+    sessionId: row.session_id || null,
+    messageCount: Number(row.message_count || 0),
+    createdAt: Number(row.created_at || 0),
+    updatedAt: Number(row.updated_at || 0),
+  };
+}
+
+function mapConversationFull(row) {
+  if (!row) return null;
+  const messages = safeParseMessages(row.messages_json);
+  return {
+    id: row.id,
+    ownerId: row.owner_id || null,
+    title: row.title || "新对话",
+    mode: row.mode || "all",
+    model: row.model || "",
+    effort: row.effort || "low",
+    sessionId: row.session_id || null,
+    createdAt: Number(row.created_at || 0),
+    updatedAt: Number(row.updated_at || 0),
+    messages,
+  };
+}
+
+export async function listConversations(ownerId) {
+  const rows = ownerId
+    ? await query(
+        `SELECT id, owner_id, title, mode, model, effort, session_id, message_count, created_at, updated_at
+         FROM mkb_conversations WHERE owner_id = ? ORDER BY updated_at DESC`,
+        [String(ownerId)]
+      )
+    : await query(
+        `SELECT id, owner_id, title, mode, model, effort, session_id, message_count, created_at, updated_at
+         FROM mkb_conversations ORDER BY updated_at DESC`
+      );
+  return rows.map(mapConversationSummary);
+}
+
+export async function getConversation(id, ownerId) {
+  if (!id) return null;
+  const rows = await query(
+    "SELECT * FROM mkb_conversations WHERE id = ? LIMIT 1",
+    [String(id)]
   );
-}
-
-export function listConversations(ownerId) {
-  const all = readAll();
-  return all
-    .filter((c) => !ownerId || c.ownerId === ownerId)
-    .map((c) => ({
-      id: c.id,
-      ownerId: c.ownerId || null,
-      title: c.title,
-      mode: c.mode || "all",
-      model: c.model || "",
-      effort: c.effort || "low",
-      sessionId: c.sessionId || null,
-      messageCount: Array.isArray(c.messages) ? c.messages.length : 0,
-      createdAt: c.createdAt,
-      updatedAt: c.updatedAt,
-    }))
-    .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
-}
-
-export function getConversation(id, ownerId) {
-  const all = readAll();
-  const conv = all.find((c) => c.id === id) || null;
-  if (!conv) return null;
+  if (!rows.length) return null;
+  const conv = mapConversationFull(rows[0]);
   if (ownerId && conv.ownerId && conv.ownerId !== ownerId) return null;
   return conv;
 }
 
-export function createConversation({
+export async function createConversation({
   ownerId = null,
   title = "新对话",
   mode = "all",
   model = "",
   effort = "low",
 } = {}) {
-  const all = readAll();
+  const id = crypto.randomUUID();
   const now = Date.now();
-  const conv = {
-    id: crypto.randomUUID(),
-    ownerId,
-    title,
-    mode,
-    model,
-    effort,
-    sessionId: null,
-    createdAt: now,
-    updatedAt: now,
-    messages: [],
-  };
-  all.unshift(conv);
-  writeAll(all);
-  return conv;
+  const cleanTitle = String(title || "新对话").slice(0, 255);
+
+  await query(
+    `INSERT INTO mkb_conversations (
+      id, owner_id, title, mode, model, effort, session_id,
+      messages_json, message_count, created_at, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, NULL, '[]', 0, ?, ?)`,
+    [
+      id,
+      ownerId ? String(ownerId) : null,
+      cleanTitle,
+      String(mode || "all"),
+      String(model || ""),
+      String(effort || "low"),
+      now,
+      now,
+    ]
+  );
+
+  return getConversation(id);
 }
 
-export function updateConversation(id, patch, ownerId) {
-  const all = readAll();
-  const idx = all.findIndex((c) => c.id === id);
-  if (idx === -1) return null;
-  const current = all[idx];
-  if (ownerId && current.ownerId && current.ownerId !== ownerId) return null;
-  const updated = {
-    ...current,
-    ...(patch.title !== undefined
-      ? { title: String(patch.title).trim() || current.title }
-      : {}),
-    ...(patch.mode !== undefined ? { mode: patch.mode } : {}),
-    ...(patch.model !== undefined ? { model: patch.model } : {}),
-    ...(patch.effort !== undefined ? { effort: patch.effort } : {}),
-    ...(patch.sessionId !== undefined ? { sessionId: patch.sessionId } : {}),
-    updatedAt: Date.now(),
-  };
-  all[idx] = updated;
-  writeAll(all);
-  return updated;
+export async function updateConversation(id, patch = {}, ownerId) {
+  const current = await getConversation(id, ownerId);
+  if (!current) return null;
+
+  const nextTitle =
+    patch.title !== undefined
+      ? (String(patch.title).trim() || current.title).slice(0, 255)
+      : current.title;
+  const nextMode = patch.mode !== undefined ? String(patch.mode) : current.mode;
+  const nextModel =
+    patch.model !== undefined ? String(patch.model) : current.model;
+  const nextEffort =
+    patch.effort !== undefined ? String(patch.effort) : current.effort;
+  const nextSessionId =
+    patch.sessionId !== undefined ? patch.sessionId : current.sessionId;
+  const now = Date.now();
+
+  await query(
+    `UPDATE mkb_conversations
+     SET title = ?, mode = ?, model = ?, effort = ?, session_id = ?, updated_at = ?
+     WHERE id = ?`,
+    [nextTitle, nextMode, nextModel, nextEffort, nextSessionId, now, current.id]
+  );
+
+  return getConversation(current.id);
 }
 
-export function appendMessage(conversationId, message) {
-  const all = readAll();
-  const idx = all.findIndex((c) => c.id === conversationId);
-  if (idx === -1) return null;
-  const conv = all[idx];
+export async function appendMessage(conversationId, message) {
+  const conv = await getConversation(conversationId);
+  if (!conv) return null;
+
   const msg = {
     id: crypto.randomUUID(),
     createdAt: Date.now(),
@@ -126,28 +138,37 @@ export function appendMessage(conversationId, message) {
   };
   conv.messages.push(msg);
 
-  // 如果是第一条用户消息且标题仍是默认，自动截断生成会话标题
+  let nextTitle = conv.title;
   if (
     msg.role === "user" &&
     (conv.title === "新对话" || !conv.title) &&
     typeof msg.content === "string"
   ) {
     const clean = msg.content.replace(/\s+/g, " ").trim();
-    conv.title = clean.length > 26 ? clean.slice(0, 26) + "…" : clean || "新对话";
+    nextTitle = (clean.length > 26 ? clean.slice(0, 26) + "…" : clean || "新对话").slice(
+      0,
+      255
+    );
   }
 
-  conv.updatedAt = Date.now();
-  all[idx] = conv;
-  writeAll(all);
+  const now = Date.now();
+  await query(
+    `UPDATE mkb_conversations
+     SET title = ?, messages_json = ?, message_count = ?, updated_at = ?
+     WHERE id = ?`,
+    [nextTitle, JSON.stringify(conv.messages), conv.messages.length, now, conv.id]
+  );
+
+  conv.title = nextTitle;
+  conv.updatedAt = now;
   return { conversation: conv, message: msg };
 }
 
-export function deleteConversation(id, ownerId) {
-  const all = readAll();
-  const target = all.find((c) => c.id === id);
-  if (!target) return false;
-  if (ownerId && target.ownerId && target.ownerId !== ownerId) return false;
-  const next = all.filter((c) => c.id !== id);
-  writeAll(next);
-  return true;
+export async function deleteConversation(id, ownerId) {
+  const current = await getConversation(id, ownerId);
+  if (!current) return false;
+  const res = await query("DELETE FROM mkb_conversations WHERE id = ?", [
+    current.id,
+  ]);
+  return Boolean(res?.affectedRows);
 }

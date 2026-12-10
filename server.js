@@ -2,6 +2,7 @@ import "./auth.js"; // 优先加载 .env
 import express from "express";
 import path from "path";
 import { fileURLToPath } from "url";
+import { DB_CONFIG, initDatabase } from "./db.js";
 import {
   AUTH_CONFIG,
   parseCookies,
@@ -61,29 +62,41 @@ app.use(express.json({ limit: "2mb" }));
 app.use(express.static(path.join(__dirname, "public")));
 
 // 登录态鉴权中间件（同时校验账号存在性与禁用状态）
-function requireAuth(req, res, next) {
-  const cookies = parseCookies(req);
-  const user = verifySessionToken(cookies.mkb_session);
-  if (!user || !getUserRecord(user.userId)) {
-    return res.status(401).json({ error: "请先输入邀请码登录" });
+async function requireAuth(req, res, next) {
+  try {
+    const cookies = parseCookies(req);
+    const user = verifySessionToken(cookies.mkb_session);
+    if (!user || !(await getUserRecord(user.userId))) {
+      return res.status(401).json({ error: "请先输入邀请码登录" });
+    }
+    if (await isUserDisabled(user.userId)) {
+      return res.status(403).json({ error: "当前账号已被管理员禁用，请联系管理员" });
+    }
+    req.user = user;
+    next();
+  } catch (err) {
+    next(err);
   }
-  if (isUserDisabled(user.userId)) {
-    return res.status(403).json({ error: "当前账号已被管理员禁用，请联系管理员" });
-  }
-  req.user = user;
-  next();
 }
 
-// 管理员鉴权中间件（独立固定密码登录态，不依赖前端企微登录）
-function requireAdmin(req, res, next) {
-  if (!hasValidAdminPass(req)) {
-    return res.status(401).json({
-      error: "请先输入后台管理密码登录",
-      code: "ADMIN_PASSWORD_REQUIRED",
-    });
+// 管理员鉴权中间件（独立固定密码登录态）
+async function requireAdmin(req, res, next) {
+  try {
+    if (!hasValidAdminPass(req)) {
+      return res.status(401).json({
+        error: "请先输入后台管理密码登录",
+        code: "ADMIN_PASSWORD_REQUIRED",
+      });
+    }
+    req.user = (await getRequestUser(req)) || {
+      userId: "admin",
+      name: "管理员",
+      role: "admin",
+    };
+    next();
+  } catch (err) {
+    next(err);
   }
-  req.user = getRequestUser(req) || { userId: "admin", name: "管理员", role: "admin" };
-  next();
 }
 
 // 后台管理页面
@@ -91,10 +104,12 @@ app.get(["/admin", "/admin/"], (_req, res) => {
   res.sendFile(path.join(__dirname, "public", "admin.html"));
 });
 
-app.get("/api/health", (_req, res) => {
-  const adminSettings = getAdminSettings();
+app.get("/api/health", async (_req, res) => {
+  const adminSettings = await getAdminSettings();
   res.json({
     ok: true,
+    storage: "mysql",
+    database: DB_CONFIG.database,
     kbDir: adminSettings.paths?.kbDir || CONFIG.kbDir,
     codegraphProjectRoot:
       adminSettings.codeControls?.allowedCodePaths?.[0] ||
@@ -104,15 +119,15 @@ app.get("/api/health", (_req, res) => {
 });
 
 // ================= 认证与配额接口 =================
-app.get("/api/auth/me", (req, res) => {
-  const rawUser = getRequestUser(req);
-  const adminSettings = getAdminSettings();
-  const record = rawUser ? getUserRecord(rawUser.userId) : null;
+app.get("/api/auth/me", async (req, res) => {
+  const rawUser = await getRequestUser(req);
+  const adminSettings = await getAdminSettings();
+  const record = rawUser ? await getUserRecord(rawUser.userId) : null;
   const user = rawUser && record ? rawUser : null;
   if (rawUser && !record) {
     clearSessionCookie(res);
   }
-  const adminFlag = Boolean(user && isUserAdmin(user.userId));
+  const adminFlag = Boolean(user && (await isUserAdmin(user.userId)));
   const role = record?.role || (adminFlag ? "admin" : "user");
   res.json({
     authenticated: Boolean(user),
@@ -128,21 +143,21 @@ app.get("/api/auth/me", (req, res) => {
           isAdmin: adminFlag,
         }
       : null,
-    quota: user ? getUserQuota(user.userId) : null,
+    quota: user ? await getUserQuota(user.userId) : null,
     dailyLimit: adminSettings.dailyLimit,
     contactInfo: adminSettings.contactInfo || "",
   });
 });
 
 // 邀请码登录（关闭自助注册，仅限管理员在后台创建的用户凭邀请码登录）
-app.post("/api/auth/login", (req, res) => {
+app.post("/api/auth/login", async (req, res) => {
   const { inviteCode } = req.body || {};
   const cleanCode = String(inviteCode || "").trim();
   if (!cleanCode) {
     return res.status(400).json({ error: "请输入邀请码" });
   }
 
-  const matched = findUserByInviteCode(cleanCode);
+  const matched = await findUserByInviteCode(cleanCode);
   if (!matched) {
     return res
       .status(403)
@@ -161,9 +176,9 @@ app.post("/api/auth/login", (req, res) => {
     avatar: matched.avatar || "",
     provider: "invite",
   };
-  const record = upsertUserRecord(user);
+  const record = await upsertUserRecord(user);
   setSessionCookie(res, user);
-  const adminFlag = isUserAdmin(user.userId);
+  const adminFlag = await isUserAdmin(user.userId);
   res.json({
     ok: true,
     isAdmin: adminFlag,
@@ -172,7 +187,7 @@ app.post("/api/auth/login", (req, res) => {
       role: record?.role || (adminFlag ? "admin" : "user"),
       isAdmin: adminFlag,
     },
-    quota: getUserQuota(user.userId),
+    quota: await getUserQuota(user.userId),
   });
 });
 
@@ -203,9 +218,9 @@ app.post("/api/admin/auth/logout", (_req, res) => {
 });
 
 // 返回可选模型列表与思考等级配置（融合后台配置默认值）
-app.get("/api/config", (_req, res) => {
-  const config = getClientConfig();
-  const adminSettings = getAdminSettings();
+app.get("/api/config", async (_req, res) => {
+  const config = await getClientConfig();
+  const adminSettings = await getAdminSettings();
   res.json({
     ...config,
     defaults: {
@@ -216,35 +231,38 @@ app.get("/api/config", (_req, res) => {
 });
 
 // ================= 后台管理接口（均需管理员权限） =================
-app.get("/api/admin/overview", requireAdmin, (_req, res) => {
-  res.json(getOverviewStats(getUserQuota));
+app.get("/api/admin/overview", requireAdmin, async (_req, res) => {
+  res.json(await getOverviewStats(getUserQuota));
 });
 
-app.get("/api/admin/settings", requireAdmin, (_req, res) => {
-  res.json({ settings: getAdminSettings() });
+app.get("/api/admin/settings", requireAdmin, async (_req, res) => {
+  res.json({ settings: await getAdminSettings() });
 });
 
-app.put("/api/admin/settings", requireAdmin, (req, res) => {
-  const settings = updateAdminSettings(req.body || {});
+app.put("/api/admin/settings", requireAdmin, async (req, res) => {
+  const settings = await updateAdminSettings(req.body || {});
   res.json({ settings });
 });
 
-app.get("/api/admin/users", requireAdmin, (_req, res) => {
-  const users = listUsers().map((u) => ({
-    ...u,
-    quota: getUserQuota(u.userId),
-  }));
+app.get("/api/admin/users", requireAdmin, async (_req, res) => {
+  const rawUsers = await listUsers();
+  const users = await Promise.all(
+    rawUsers.map(async (u) => ({
+      ...u,
+      quota: await getUserQuota(u.userId),
+    }))
+  );
   res.json({ users });
 });
 
-app.post("/api/admin/users", requireAdmin, (req, res) => {
+app.post("/api/admin/users", requireAdmin, async (req, res) => {
   try {
     const { name, customDailyLimit, allowedMcps } = req.body || {};
-    const created = createAdminUser({ name, customDailyLimit, allowedMcps });
+    const created = await createAdminUser({ name, customDailyLimit, allowedMcps });
     res.status(201).json({
       user: {
         ...created,
-        quota: getUserQuota(created.userId),
+        quota: await getUserQuota(created.userId),
       },
     });
   } catch (err) {
@@ -252,8 +270,8 @@ app.post("/api/admin/users", requireAdmin, (req, res) => {
   }
 });
 
-app.post("/api/admin/users/:userId/regenerate-invite", requireAdmin, (req, res) => {
-  const updated = regenerateUserInviteCode(req.params.userId);
+app.post("/api/admin/users/:userId/regenerate-invite", requireAdmin, async (req, res) => {
+  const updated = await regenerateUserInviteCode(req.params.userId);
   if (!updated) {
     return res.status(404).json({ error: "用户不存在" });
   }
@@ -261,20 +279,20 @@ app.post("/api/admin/users/:userId/regenerate-invite", requireAdmin, (req, res) 
     ok: true,
     user: {
       ...updated,
-      quota: getUserQuota(updated.userId),
+      quota: await getUserQuota(updated.userId),
     },
   });
 });
 
-app.delete("/api/admin/users/:userId", requireAdmin, (req, res) => {
-  const ok = deleteUserRecord(req.params.userId);
+app.delete("/api/admin/users/:userId", requireAdmin, async (req, res) => {
+  const ok = await deleteUserRecord(req.params.userId);
   if (!ok) {
     return res.status(404).json({ error: "用户不存在" });
   }
   res.json({ ok: true });
 });
 
-app.patch("/api/admin/users/:userId", requireAdmin, (req, res) => {
+app.patch("/api/admin/users/:userId", requireAdmin, async (req, res) => {
   const { userId } = req.params;
   const { role, enabled, customDailyLimit, allowedMcps } = req.body || {};
   const patch = {};
@@ -283,30 +301,30 @@ app.patch("/api/admin/users/:userId", requireAdmin, (req, res) => {
   if (customDailyLimit !== undefined) patch.customDailyLimit = customDailyLimit;
   if (allowedMcps !== undefined) patch.allowedMcps = allowedMcps;
 
-  const updated = updateUserRecord(userId, patch);
+  const updated = await updateUserRecord(userId, patch);
   if (!updated) {
     return res.status(404).json({ error: "用户不存在" });
   }
   res.json({
     user: {
       ...updated,
-      quota: getUserQuota(updated.userId),
+      quota: await getUserQuota(updated.userId),
     },
   });
 });
 
-app.post("/api/admin/users/:userId/reset-quota", requireAdmin, (req, res) => {
+app.post("/api/admin/users/:userId/reset-quota", requireAdmin, async (req, res) => {
   const { userId } = req.params;
-  if (!getUserRecord(userId)) {
+  if (!(await getUserRecord(userId))) {
     return res.status(404).json({ error: "用户不存在" });
   }
-  resetUserQuota(userId);
-  res.json({ ok: true, quota: getUserQuota(userId) });
+  await resetUserQuota(userId);
+  res.json({ ok: true, quota: await getUserQuota(userId) });
 });
 
-app.get("/api/admin/qa-logs", requireAdmin, (req, res) => {
+app.get("/api/admin/qa-logs", requireAdmin, async (req, res) => {
   const { q, userId, status, published, limit, offset } = req.query || {};
-  const result = listQaLogs({
+  const result = await listQaLogs({
     q: q ? String(q) : "",
     userId: userId ? String(userId) : "",
     status: status ? String(status) : "",
@@ -318,16 +336,16 @@ app.get("/api/admin/qa-logs", requireAdmin, (req, res) => {
   res.json(result);
 });
 
-app.get("/api/admin/qa-logs/:id", requireAdmin, (req, res) => {
-  const item = getQaLog(req.params.id);
+app.get("/api/admin/qa-logs/:id", requireAdmin, async (req, res) => {
+  const item = await getQaLog(req.params.id);
   if (!item) {
     return res.status(404).json({ error: "问答记录不存在" });
   }
   res.json({ item });
 });
 
-app.post("/api/admin/qa-logs/:id/publish-wiki", requireAdmin, (req, res) => {
-  const item = getQaLog(req.params.id);
+app.post("/api/admin/qa-logs/:id/publish-wiki", requireAdmin, async (req, res) => {
+  const item = await getQaLog(req.params.id);
   if (!item) {
     return res.status(404).json({ error: "问答记录不存在" });
   }
@@ -359,7 +377,7 @@ app.post("/api/admin/qa-logs/:id/publish-wiki", requireAdmin, (req, res) => {
     : [];
 
   try {
-    const info = publishQaToWiki({
+    const info = await publishQaToWiki({
       title: cleanTitle,
       category: cleanCategory,
       tags: normalizedTags,
@@ -367,7 +385,7 @@ app.post("/api/admin/qa-logs/:id/publish-wiki", requireAdmin, (req, res) => {
       qaLogId: item.id,
       author: req.user.name || req.user.userId,
     });
-    markQaLogPublished(item.id, info);
+    await markQaLogPublished(item.id, info);
     res.json({ ok: true, published: info });
   } catch (err) {
     console.error("[publish-wiki error]", err);
@@ -376,13 +394,13 @@ app.post("/api/admin/qa-logs/:id/publish-wiki", requireAdmin, (req, res) => {
 });
 
 // ================= 对话接口（均需登录 + 按用户隔离） =================
-app.get("/api/conversations", requireAuth, (req, res) => {
-  res.json({ conversations: listConversations(req.user.userId) });
+app.get("/api/conversations", requireAuth, async (req, res) => {
+  res.json({ conversations: await listConversations(req.user.userId) });
 });
 
-app.post("/api/conversations", requireAuth, (req, res) => {
+app.post("/api/conversations", requireAuth, async (req, res) => {
   const { title, mode = "all", model = "", effort = "low" } = req.body || {};
-  const conv = createConversation({
+  const conv = await createConversation({
     ownerId: req.user.userId,
     title,
     mode,
@@ -392,17 +410,17 @@ app.post("/api/conversations", requireAuth, (req, res) => {
   res.status(201).json({ conversation: conv });
 });
 
-app.get("/api/conversations/:id", requireAuth, (req, res) => {
-  const conv = getConversation(req.params.id, req.user.userId);
+app.get("/api/conversations/:id", requireAuth, async (req, res) => {
+  const conv = await getConversation(req.params.id, req.user.userId);
   if (!conv) {
     return res.status(404).json({ error: "对话不存在或无权访问" });
   }
   res.json({ conversation: conv });
 });
 
-app.patch("/api/conversations/:id", requireAuth, (req, res) => {
+app.patch("/api/conversations/:id", requireAuth, async (req, res) => {
   const { title, mode, model, effort } = req.body || {};
-  const updated = updateConversation(
+  const updated = await updateConversation(
     req.params.id,
     { title, mode, model, effort },
     req.user.userId
@@ -413,28 +431,28 @@ app.patch("/api/conversations/:id", requireAuth, (req, res) => {
   res.json({ conversation: updated });
 });
 
-app.delete("/api/conversations/:id", requireAuth, (req, res) => {
-  const ok = deleteConversation(req.params.id, req.user.userId);
+app.delete("/api/conversations/:id", requireAuth, async (req, res) => {
+  const ok = await deleteConversation(req.params.id, req.user.userId);
   if (!ok) {
     return res.status(404).json({ error: "对话不存在或无权访问" });
   }
   res.json({ ok: true });
 });
 
-// 向指定对话发送消息（SSE 流式返回 + 每日 10 次配额校验 + 自动落盘）
+// 向指定对话发送消息（SSE 流式返回 + 每日限额校验 + 自动落盘 MySQL）
 app.post("/api/conversations/:id/messages", requireAuth, async (req, res) => {
-  const conv = getConversation(req.params.id, req.user.userId);
+  const conv = await getConversation(req.params.id, req.user.userId);
   if (!conv) {
     return res.status(404).json({ error: "对话不存在或无权访问" });
   }
 
-  const { question, mode, model, effort } = req.body || {};
+  const { question, model, effort } = req.body || {};
   if (!question || typeof question !== "string" || !question.trim()) {
     return res.status(400).json({ error: "question 不能为空" });
   }
 
   // 校验并扣减当日问答配额
-  const quotaCheck = consumeUserQuota(req.user.userId);
+  const quotaCheck = await consumeUserQuota(req.user.userId);
   if (quotaCheck.disabled) {
     return res.status(403).json({
       error: quotaCheck.reason || "当前账号已被管理员禁用，请联系管理员",
@@ -447,7 +465,7 @@ app.post("/api/conversations/:id/messages", requireAuth, async (req, res) => {
     });
   }
 
-  const adminSettings = getAdminSettings();
+  const adminSettings = await getAdminSettings();
   const effectiveMode = "all";
   const effectiveModel =
     model !== undefined ? model : conv.model || adminSettings.defaultModel || "";
@@ -458,7 +476,7 @@ app.post("/api/conversations/:id/messages", requireAuth, async (req, res) => {
     effectiveModel !== (conv.model || "") ||
     effectiveEffort !== (conv.effort || "")
   ) {
-    updateConversation(
+    await updateConversation(
       conv.id,
       {
         mode: effectiveMode,
@@ -471,11 +489,11 @@ app.post("/api/conversations/:id/messages", requireAuth, async (req, res) => {
 
   // 1. 先持久化用户提问（自动生成标题）并累计用户提问计数
   const cleanQuestion = question.trim();
-  const { conversation: updatedConv } = appendMessage(conv.id, {
+  const { conversation: updatedConv } = await appendMessage(conv.id, {
     role: "user",
     content: cleanQuestion,
   });
-  incrementUserQuestions(req.user.userId);
+  await incrementUserQuestions(req.user.userId);
 
   // SSE 响应头
   res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
@@ -583,10 +601,14 @@ app.post("/api/conversations/:id/messages", requireAuth, async (req, res) => {
 
     const durationSec = Number(((Date.now() - startedAt) / 1000).toFixed(1));
     if (outcome.sessionId) {
-      updateConversation(conv.id, { sessionId: outcome.sessionId }, req.user.userId);
+      await updateConversation(
+        conv.id,
+        { sessionId: outcome.sessionId },
+        req.user.userId
+      );
     }
 
-    appendMessage(conv.id, {
+    await appendMessage(conv.id, {
       role: "assistant",
       content: outcome.content || "",
       reasoning: outcome.reasoning || [],
@@ -598,7 +620,7 @@ app.post("/api/conversations/:id/messages", requireAuth, async (req, res) => {
       },
     });
 
-    recordQaLog({
+    await recordQaLog({
       conversationId: conv.id,
       userId: req.user.userId,
       userName: req.user.name,
@@ -618,11 +640,15 @@ app.post("/api/conversations/:id/messages", requireAuth, async (req, res) => {
   } catch (err) {
     const durationSec = Number(((Date.now() - startedAt) / 1000).toFixed(1));
     if (capturedSessionId) {
-      updateConversation(conv.id, { sessionId: capturedSessionId }, req.user.userId);
+      await updateConversation(
+        conv.id,
+        { sessionId: capturedSessionId },
+        req.user.userId
+      );
     }
 
     if (abortedByClient || err?.name === "AbortError") {
-      appendMessage(conv.id, {
+      await appendMessage(conv.id, {
         role: "assistant",
         content: partialAnswer || "",
         reasoning: partialReasoning,
@@ -632,7 +658,7 @@ app.post("/api/conversations/:id/messages", requireAuth, async (req, res) => {
           status: "stopped",
         },
       });
-      recordQaLog({
+      await recordQaLog({
         conversationId: conv.id,
         userId: req.user.userId,
         userName: req.user.name,
@@ -651,7 +677,7 @@ app.post("/api/conversations/:id/messages", requireAuth, async (req, res) => {
       console.error("[/api/conversations/:id/messages error]", err);
       const errMsg = err?.message || String(err);
       sendEvent("error", { message: errMsg });
-      appendMessage(conv.id, {
+      await appendMessage(conv.id, {
         role: "assistant",
         content: "",
         reasoning: partialReasoning,
@@ -662,7 +688,7 @@ app.post("/api/conversations/:id/messages", requireAuth, async (req, res) => {
           errorMessage: errMsg,
         },
       });
-      recordQaLog({
+      await recordQaLog({
         conversationId: conv.id,
         userId: req.user.userId,
         userName: req.user.name,
@@ -685,12 +711,32 @@ app.post("/api/conversations/:id/messages", requireAuth, async (req, res) => {
   }
 });
 
-app.listen(PORT, () => {
-  const adminSettings = getAdminSettings();
-  console.log(`\n🚀 营销知识库 AI 问答系统已启动:`);
-  console.log(`   本机访问: http://localhost:${PORT}`);
-  console.log(`   后台管理: http://localhost:${PORT}/admin`);
-  console.log(`   知识库目录: ${CONFIG.kbDir}`);
-  console.log(`   登录模式: 仅限后台生成邀请码登录（关闭自助注册）`);
-  console.log(`   每日限额: 每人每天 ${adminSettings.dailyLimit} 次问答\n`);
+// 全局错误处理中间件
+app.use((err, _req, res, _next) => {
+  console.error("[server error]", err);
+  if (!res.headersSent) {
+    res.status(500).json({ error: err?.message || "服务器内部错误" });
+  }
+});
+
+async function startServer() {
+  await initDatabase();
+  const adminSettings = await getAdminSettings();
+
+  app.listen(PORT, () => {
+    console.log(`\n🚀 营销知识库 AI 问答系统已启动:`);
+    console.log(`   本机访问: http://localhost:${PORT}`);
+    console.log(`   后台管理: http://localhost:${PORT}/admin`);
+    console.log(
+      `   数据库:   MySQL ${DB_CONFIG.host}:${DB_CONFIG.port}/${DB_CONFIG.database}`
+    );
+    console.log(`   知识库目录: ${adminSettings.paths?.kbDir || CONFIG.kbDir}`);
+    console.log(`   登录模式: 仅限后台生成邀请码登录（关闭自助注册）`);
+    console.log(`   每日限额: 每人每天 ${adminSettings.dailyLimit} 次问答\n`);
+  });
+}
+
+startServer().catch((err) => {
+  console.error("[startup fatal] 数据库初始化或服务启动失败:", err);
+  process.exit(1);
 });

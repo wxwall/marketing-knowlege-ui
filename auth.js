@@ -1,36 +1,6 @@
-import fs from "fs";
-import path from "path";
 import crypto from "crypto";
-import { fileURLToPath } from "url";
-import { getAdminSettings, getUserRecord, listUsers } from "./adminStore.js";
-
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const ENV_FILE = path.join(__dirname, ".env");
-const DATA_DIR = path.join(__dirname, "data");
-const QUOTA_FILE = path.join(DATA_DIR, "quota.json");
-
-// 轻量加载项目根目录 .env（不覆盖已有系统环境变量）
-export function loadDotEnv() {
-  if (!fs.existsSync(ENV_FILE)) return;
-  const content = fs.readFileSync(ENV_FILE, "utf-8");
-  for (const rawLine of content.split(/\r?\n/)) {
-    const line = rawLine.trim();
-    if (!line || line.startsWith("#")) continue;
-    const eqIdx = line.indexOf("=");
-    if (eqIdx === -1) continue;
-    const key = line.slice(0, eqIdx).trim();
-    let val = line.slice(eqIdx + 1).trim();
-    if (
-      (val.startsWith('"') && val.endsWith('"')) ||
-      (val.startsWith("'") && val.endsWith("'"))
-    ) {
-      val = val.slice(1, -1);
-    }
-    if (key && process.env[key] === undefined) {
-      process.env[key] = val;
-    }
-  }
-}
+import { loadDotEnv, query } from "./db.js";
+import { getAdminSettings, getUserRecord } from "./adminStore.js";
 
 loadDotEnv();
 
@@ -40,23 +10,6 @@ export const AUTH_CONFIG = {
     process.env.SESSION_SECRET || "marketing-kb-session-secret-v1",
   adminPassword: process.env.ADMIN_PASSWORD || "wxw461092038",
 };
-
-// 根据用户名查找已有 userId（保证同名用户重登保留历史会话和当日额度），否则自动生成唯一 userId
-export function resolveOrCreateUserIdByName(name) {
-  const cleanName = String(name || "").trim();
-  const existing = listUsers().find(
-    (u) => String(u.name || "").trim() === cleanName
-  );
-  if (existing && existing.userId) {
-    return existing.userId;
-  }
-  const hash = crypto
-    .createHash("sha256")
-    .update(`${cleanName}:${Date.now()}:${crypto.randomBytes(4).toString("hex")}`)
-    .digest("hex")
-    .slice(0, 8);
-  return `u_${hash}`;
-}
 
 // ================= Signed Cookie Session =================
 const COOKIE_NAME = "mkb_session";
@@ -74,7 +27,7 @@ export function createSessionToken(user) {
     userId: user.userId,
     name: user.name,
     avatar: user.avatar || "",
-    provider: user.provider || "local",
+    provider: user.provider || "invite",
     iat: Date.now(),
     exp: Date.now() + 7 * 24 * 60 * 60 * 1000, // 7 天有效
   };
@@ -118,17 +71,17 @@ export function parseCookies(req) {
   return map;
 }
 
-export function isUserDisabled(userId) {
+export async function isUserDisabled(userId) {
   if (!userId) return false;
-  const record = getUserRecord(userId);
+  const record = await getUserRecord(userId);
   return Boolean(record && record.enabled === false);
 }
 
-export function getRequestUser(req) {
+export async function getRequestUser(req) {
   const cookies = parseCookies(req);
   const user = verifySessionToken(cookies[COOKIE_NAME]);
   if (!user) return null;
-  if (isUserDisabled(user.userId)) return null;
+  if (await isUserDisabled(user.userId)) return null;
   return user;
 }
 
@@ -202,30 +155,7 @@ export function hasValidAdminPass(req) {
   }
 }
 
-// ================= Daily Quota =================
-function ensureQuotaFile() {
-  if (!fs.existsSync(DATA_DIR)) {
-    fs.mkdirSync(DATA_DIR, { recursive: true });
-  }
-  if (!fs.existsSync(QUOTA_FILE)) {
-    fs.writeFileSync(QUOTA_FILE, JSON.stringify({ daily: {} }, null, 2), "utf-8");
-  }
-}
-
-function readQuotaData() {
-  ensureQuotaFile();
-  try {
-    const parsed = JSON.parse(fs.readFileSync(QUOTA_FILE, "utf-8"));
-    return parsed && typeof parsed.daily === "object" ? parsed : { daily: {} };
-  } catch {
-    return { daily: {} };
-  }
-}
-
-function writeQuotaData(data) {
-  ensureQuotaFile();
-  fs.writeFileSync(QUOTA_FILE, JSON.stringify(data, null, 2), "utf-8");
-}
+// ================= Daily Quota (MySQL) =================
 
 export function getTodayKey() {
   const now = new Date();
@@ -235,9 +165,9 @@ export function getTodayKey() {
   return `${y}-${m}-${d}`;
 }
 
-function getEffectiveDailyLimit(userId) {
-  const settings = getAdminSettings();
-  const userRecord = userId ? getUserRecord(userId) : null;
+async function getEffectiveDailyLimit(userId) {
+  const settings = await getAdminSettings();
+  const userRecord = userId ? await getUserRecord(userId) : null;
   if (
     userRecord &&
     userRecord.customDailyLimit !== null &&
@@ -251,11 +181,14 @@ function getEffectiveDailyLimit(userId) {
     : AUTH_CONFIG.dailyLimit;
 }
 
-export function getUserQuota(userId) {
+export async function getUserQuota(userId) {
   const today = getTodayKey();
-  const data = readQuotaData();
-  const used = Number(data.daily?.[today]?.[userId] || 0);
-  const limit = getEffectiveDailyLimit(userId);
+  const rows = await query(
+    "SELECT used_count FROM mkb_daily_quota WHERE quota_date = ? AND user_id = ? LIMIT 1",
+    [today, String(userId)]
+  );
+  const used = Number(rows[0]?.used_count || 0);
+  const limit = await getEffectiveDailyLimit(userId);
   return {
     date: today,
     used,
@@ -264,58 +197,53 @@ export function getUserQuota(userId) {
   };
 }
 
-export function consumeUserQuota(userId) {
+export async function consumeUserQuota(userId) {
   const today = getTodayKey();
-  const data = readQuotaData();
-  if (!data.daily[today]) {
-    data.daily[today] = {};
-  }
-  const current = Number(data.daily[today][userId] || 0);
-  const limit = getEffectiveDailyLimit(userId);
+  const uid = String(userId);
+  const limit = await getEffectiveDailyLimit(uid);
+  const quotaBefore = await getUserQuota(uid);
 
-  if (isUserDisabled(userId)) {
+  if (await isUserDisabled(uid)) {
     return {
       allowed: false,
       disabled: true,
       reason: "该账号已被管理员禁用",
-      quota: {
-        date: today,
-        used: current,
-        limit,
-        remaining: Math.max(0, limit - current),
-      },
+      quota: quotaBefore,
     };
   }
 
-  if (current >= limit) {
+  if (quotaBefore.used >= limit) {
     return {
       allowed: false,
-      quota: { date: today, used: current, limit, remaining: 0 },
+      quota: { date: today, used: quotaBefore.used, limit, remaining: 0 },
     };
   }
-  const next = current + 1;
-  data.daily[today][userId] = next;
-  writeQuotaData(data);
+
+  const now = Date.now();
+  await query(
+    `INSERT INTO mkb_daily_quota (quota_date, user_id, used_count, updated_at)
+     VALUES (?, ?, 1, ?)
+     ON DUPLICATE KEY UPDATE used_count = used_count + 1, updated_at = VALUES(updated_at)`,
+    [today, uid, now]
+  );
+
+  const nextUsed = quotaBefore.used + 1;
   return {
     allowed: true,
     quota: {
       date: today,
-      used: next,
+      used: nextUsed,
       limit,
-      remaining: Math.max(0, limit - next),
+      remaining: Math.max(0, limit - nextUsed),
     },
   };
 }
 
-export function resetUserQuota(userId) {
+export async function resetUserQuota(userId) {
   const today = getTodayKey();
-  const data = readQuotaData();
-  if (
-    data.daily[today] &&
-    Object.prototype.hasOwnProperty.call(data.daily[today], userId)
-  ) {
-    delete data.daily[today][userId];
-    writeQuotaData(data);
-  }
+  await query(
+    "DELETE FROM mkb_daily_quota WHERE quota_date = ? AND user_id = ?",
+    [today, String(userId)]
+  );
   return getUserQuota(userId);
 }
