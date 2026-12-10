@@ -4,11 +4,10 @@ import path from "path";
 import { fileURLToPath } from "url";
 import {
   AUTH_CONFIG,
-  resolveOrCreateUserIdByName,
-  getRequestUser,
   parseCookies,
   verifySessionToken,
   isUserDisabled,
+  getRequestUser,
   setSessionCookie,
   clearSessionCookie,
   getUserQuota,
@@ -22,6 +21,10 @@ import {
 import {
   getAdminSettings,
   updateAdminSettings,
+  createAdminUser,
+  findUserByInviteCode,
+  regenerateUserInviteCode,
+  deleteUserRecord,
   upsertUserRecord,
   listUsers,
   getUserRecord,
@@ -57,12 +60,12 @@ app.set("trust proxy", true);
 app.use(express.json({ limit: "2mb" }));
 app.use(express.static(path.join(__dirname, "public")));
 
-// 登录态鉴权中间件（同时校验账号禁用状态）
+// 登录态鉴权中间件（同时校验账号存在性与禁用状态）
 function requireAuth(req, res, next) {
   const cookies = parseCookies(req);
   const user = verifySessionToken(cookies.mkb_session);
-  if (!user) {
-    return res.status(401).json({ error: "请先输入用户名登录" });
+  if (!user || !getUserRecord(user.userId)) {
+    return res.status(401).json({ error: "请先输入邀请码登录" });
   }
   if (isUserDisabled(user.userId)) {
     return res.status(403).json({ error: "当前账号已被管理员禁用，请联系管理员" });
@@ -102,11 +105,12 @@ app.get("/api/health", (_req, res) => {
 
 // ================= 认证与配额接口 =================
 app.get("/api/auth/me", (req, res) => {
-  const user = getRequestUser(req);
+  const rawUser = getRequestUser(req);
   const adminSettings = getAdminSettings();
-  let record = user ? getUserRecord(user.userId) : null;
-  if (user && !record) {
-    record = upsertUserRecord(user);
+  const record = rawUser ? getUserRecord(rawUser.userId) : null;
+  const user = rawUser && record ? rawUser : null;
+  if (rawUser && !record) {
+    clearSessionCookie(res);
   }
   const adminFlag = Boolean(user && isUserAdmin(user.userId));
   const role = record?.role || (adminFlag ? "admin" : "user");
@@ -117,43 +121,47 @@ app.get("/api/auth/me", (req, res) => {
     user: user
       ? {
           userId: user.userId,
-          name: user.name,
+          name: record?.name || user.name,
           avatar: user.avatar || "",
-          provider: user.provider || "local",
+          provider: user.provider || "invite",
           role,
           isAdmin: adminFlag,
         }
       : null,
     quota: user ? getUserQuota(user.userId) : null,
     dailyLimit: adminSettings.dailyLimit,
+    contactInfo: adminSettings.contactInfo || "",
   });
 });
 
-// 简洁用户名登录（自动生成/复用 userId）
+// 邀请码登录（关闭自助注册，仅限管理员在后台创建的用户凭邀请码登录）
 app.post("/api/auth/login", (req, res) => {
-  const { name } = req.body || {};
-  const cleanName = String(name || "").trim();
-  if (!cleanName) {
-    return res.status(400).json({ error: "请输入您的姓名或用户名" });
-  }
-  if (cleanName.length > 32) {
-    return res.status(400).json({ error: "用户名长度不能超过 32 个字符" });
+  const { inviteCode } = req.body || {};
+  const cleanCode = String(inviteCode || "").trim();
+  if (!cleanCode) {
+    return res.status(400).json({ error: "请输入邀请码" });
   }
 
-  const userId = resolveOrCreateUserIdByName(cleanName);
-  const user = {
-    userId,
-    name: cleanName,
-    avatar: "",
-    provider: "local",
-  };
-
-  const record = upsertUserRecord(user);
-  if (record && record.enabled === false) {
+  const matched = findUserByInviteCode(cleanCode);
+  if (!matched) {
+    return res
+      .status(403)
+      .json({ error: "邀请码无效，请联系管理员获取专属邀请码" });
+  }
+  if (matched.enabled === false) {
     clearSessionCookie(res);
-    return res.status(403).json({ error: "当前账号已被管理员禁用，请联系管理员" });
+    return res
+      .status(403)
+      .json({ error: "当前账号已被管理员禁用，请联系管理员" });
   }
 
+  const user = {
+    userId: matched.userId,
+    name: matched.name,
+    avatar: matched.avatar || "",
+    provider: "invite",
+  };
+  const record = upsertUserRecord(user);
   setSessionCookie(res, user);
   const adminFlag = isUserAdmin(user.userId);
   res.json({
@@ -227,6 +235,43 @@ app.get("/api/admin/users", requireAdmin, (_req, res) => {
     quota: getUserQuota(u.userId),
   }));
   res.json({ users });
+});
+
+app.post("/api/admin/users", requireAdmin, (req, res) => {
+  try {
+    const { name, customDailyLimit, allowedMcps } = req.body || {};
+    const created = createAdminUser({ name, customDailyLimit, allowedMcps });
+    res.status(201).json({
+      user: {
+        ...created,
+        quota: getUserQuota(created.userId),
+      },
+    });
+  } catch (err) {
+    res.status(400).json({ error: err?.message || "创建用户失败" });
+  }
+});
+
+app.post("/api/admin/users/:userId/regenerate-invite", requireAdmin, (req, res) => {
+  const updated = regenerateUserInviteCode(req.params.userId);
+  if (!updated) {
+    return res.status(404).json({ error: "用户不存在" });
+  }
+  res.json({
+    ok: true,
+    user: {
+      ...updated,
+      quota: getUserQuota(updated.userId),
+    },
+  });
+});
+
+app.delete("/api/admin/users/:userId", requireAdmin, (req, res) => {
+  const ok = deleteUserRecord(req.params.userId);
+  if (!ok) {
+    return res.status(404).json({ error: "用户不存在" });
+  }
+  res.json({ ok: true });
 });
 
 app.patch("/api/admin/users/:userId", requireAdmin, (req, res) => {
@@ -646,6 +691,6 @@ app.listen(PORT, () => {
   console.log(`   本机访问: http://localhost:${PORT}`);
   console.log(`   后台管理: http://localhost:${PORT}/admin`);
   console.log(`   知识库目录: ${CONFIG.kbDir}`);
-  console.log(`   登录模式: 用户名直接登录（自动生成 UserID）`);
+  console.log(`   登录模式: 仅限后台生成邀请码登录（关闭自助注册）`);
   console.log(`   每日限额: 每人每天 ${adminSettings.dailyLimit} 次问答\n`);
 });

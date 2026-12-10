@@ -36,6 +36,9 @@ function getDefaultSettings() {
         ? rawMaxBudget
         : null,
     guardrailExtra: "",
+    contactInfo:
+      process.env.CONTACT_INFO ||
+      "本系统仅限内部受邀成员使用，如需开通账号或获取专属邀请码，请联系管理员。",
     paths: {
       kbDir:
         process.env.KB_DIR ||
@@ -121,6 +124,8 @@ function mergeSettings(saved, defaults) {
     maxBudgetUsd,
     guardrailExtra:
       typeof s.guardrailExtra === "string" ? s.guardrailExtra : defaults.guardrailExtra,
+    contactInfo:
+      typeof s.contactInfo === "string" ? s.contactInfo : defaults.contactInfo,
     paths: {
       kbDir:
         typeof pathsCfg.kbDir === "string" && pathsCfg.kbDir.trim()
@@ -250,6 +255,7 @@ export function updateAdminSettings(patch = {}) {
     ...(patch.maxTurns !== undefined ? { maxTurns: patch.maxTurns } : {}),
     ...(patch.maxBudgetUsd !== undefined ? { maxBudgetUsd: patch.maxBudgetUsd } : {}),
     ...(patch.guardrailExtra !== undefined ? { guardrailExtra: patch.guardrailExtra } : {}),
+    ...(patch.contactInfo !== undefined ? { contactInfo: String(patch.contactInfo) } : {}),
     ...(patch.adminUserIds !== undefined ? { adminUserIds: patch.adminUserIds } : {}),
     paths: {
       kbDir:
@@ -321,7 +327,136 @@ export function updateAdminSettings(patch = {}) {
   return data.settings;
 }
 
-// ================= Users =================
+// ================= Users & Invite Codes =================
+
+const INVITE_ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
+
+export function generateInviteCode(existingCodes = new Set()) {
+  for (let attempt = 0; attempt < 50; attempt++) {
+    const pick = (len) => {
+      const bytes = crypto.randomBytes(len);
+      let out = "";
+      for (let i = 0; i < len; i++) {
+        out += INVITE_ALPHABET[bytes[i] % INVITE_ALPHABET.length];
+      }
+      return out;
+    };
+    const code = `MKB-${pick(4)}-${pick(4)}`;
+    if (!existingCodes.has(code)) return code;
+  }
+  return `MKB-${crypto.randomBytes(4).toString("hex").toUpperCase()}`;
+}
+
+function normalizeInviteCode(code) {
+  return String(code || "")
+    .trim()
+    .toUpperCase();
+}
+
+export function createAdminUser({
+  name,
+  customDailyLimit = null,
+  allowedMcps = null,
+} = {}) {
+  const cleanName = String(name || "").trim();
+  if (!cleanName) {
+    throw new Error("用户名不能为空");
+  }
+  if (cleanName.length > 32) {
+    throw new Error("用户名长度不能超过 32 个字符");
+  }
+
+  const data = readAdminData();
+  const existingCodes = new Set(
+    Object.values(data.users)
+      .map((u) => normalizeInviteCode(u?.inviteCode))
+      .filter(Boolean)
+  );
+
+  let userId = "";
+  for (let i = 0; i < 20; i++) {
+    const candidate = `u_${crypto.randomBytes(4).toString("hex")}`;
+    if (!data.users[candidate]) {
+      userId = candidate;
+      break;
+    }
+  }
+  if (!userId) {
+    userId = `u_${Date.now().toString(36)}`;
+  }
+
+  const inviteCode = generateInviteCode(existingCodes);
+  const now = Date.now();
+  const parsedLimit =
+    customDailyLimit === null || customDailyLimit === "" || customDailyLimit === undefined
+      ? null
+      : Math.max(0, Math.floor(Number(customDailyLimit)));
+
+  const record = {
+    userId,
+    name: cleanName,
+    avatar: "",
+    provider: "invite",
+    inviteCode,
+    role: "user",
+    enabled: true,
+    customDailyLimit:
+      parsedLimit !== null && Number.isFinite(parsedLimit) ? parsedLimit : null,
+    allowedMcps: allowedMcps && typeof allowedMcps === "object" ? allowedMcps : null,
+    createdAt: now,
+    firstLoginAt: null,
+    lastLoginAt: null,
+    totalQuestions: 0,
+  };
+
+  data.users[userId] = record;
+  writeAdminData(data);
+  return record;
+}
+
+export function findUserByInviteCode(code) {
+  const norm = normalizeInviteCode(code);
+  if (!norm) return null;
+  const data = readAdminData();
+  const found = Object.values(data.users).find(
+    (u) => u && normalizeInviteCode(u.inviteCode) === norm
+  );
+  if (!found) return null;
+  const isAdmin =
+    data.settings.adminUserIds.includes(found.userId) || found.role === "admin";
+  return {
+    ...found,
+    role: isAdmin ? "admin" : "user",
+  };
+}
+
+export function regenerateUserInviteCode(userId) {
+  if (!userId) return null;
+  const data = readAdminData();
+  const existing = data.users[String(userId)];
+  if (!existing) return null;
+
+  const existingCodes = new Set(
+    Object.values(data.users)
+      .map((u) => normalizeInviteCode(u?.inviteCode))
+      .filter(Boolean)
+  );
+  existing.inviteCode = generateInviteCode(existingCodes);
+  data.users[String(userId)] = existing;
+  writeAdminData(data);
+  return existing;
+}
+
+export function deleteUserRecord(userId) {
+  if (!userId) return false;
+  const uid = String(userId);
+  const data = readAdminData();
+  if (!data.users[uid]) return false;
+  delete data.users[uid];
+  data.settings.adminUserIds = data.settings.adminUserIds.filter((id) => id !== uid);
+  writeAdminData(data);
+  return true;
+}
 
 export function upsertUserRecord(user) {
   if (!user || !user.userId) return null;
@@ -332,31 +467,25 @@ export function upsertUserRecord(user) {
   const now = Date.now();
   const existing = data.users[userId];
 
-  const hasAnyAdmin =
-    data.settings.adminUserIds.length > 0 ||
-    Object.values(data.users).some((u) => u && u.role === "admin");
-
-  let role = existing?.role || "user";
-  if (data.settings.adminUserIds.includes(userId)) {
-    role = "admin";
-  } else if (!hasAnyAdmin) {
-    role = "admin";
-    data.settings.adminUserIds = Array.from(
-      new Set([...data.settings.adminUserIds, userId])
-    );
-  }
+  const existingCodes = new Set(
+    Object.values(data.users)
+      .map((u) => normalizeInviteCode(u?.inviteCode))
+      .filter(Boolean)
+  );
 
   const record = {
     userId,
     name: String(user.name || existing?.name || userId).trim(),
     avatar:
       user.avatar !== undefined ? String(user.avatar || "") : existing?.avatar || "",
-    provider: String(user.provider || existing?.provider || "wecom"),
-    role,
+    provider: String(user.provider || existing?.provider || "invite"),
+    inviteCode: existing?.inviteCode || generateInviteCode(existingCodes),
+    role: existing?.role || "user",
     enabled: existing?.enabled !== undefined ? Boolean(existing.enabled) : true,
     customDailyLimit:
       existing?.customDailyLimit !== undefined ? existing.customDailyLimit : null,
     allowedMcps: existing?.allowedMcps !== undefined ? existing.allowedMcps : null,
+    createdAt: existing?.createdAt || existing?.firstLoginAt || now,
     firstLoginAt: existing?.firstLoginAt || now,
     lastLoginAt: now,
     totalQuestions: Number(existing?.totalQuestions || 0),
@@ -370,12 +499,28 @@ export function upsertUserRecord(user) {
 export function listUsers() {
   const data = readAdminData();
   const adminSet = new Set(data.settings.adminUserIds);
+  const existingCodes = new Set(
+    Object.values(data.users)
+      .map((u) => normalizeInviteCode(u?.inviteCode))
+      .filter(Boolean)
+  );
+  let mutated = false;
+  for (const u of Object.values(data.users)) {
+    if (u && !u.inviteCode) {
+      u.inviteCode = generateInviteCode(existingCodes);
+      existingCodes.add(u.inviteCode);
+      mutated = true;
+    }
+  }
+  if (mutated) {
+    writeAdminData(data);
+  }
   return Object.values(data.users)
     .map((u) => ({
       ...u,
       role: adminSet.has(u.userId) || u.role === "admin" ? "admin" : "user",
     }))
-    .sort((a, b) => (b.lastLoginAt || 0) - (a.lastLoginAt || 0));
+    .sort((a, b) => (b.lastLoginAt || b.createdAt || 0) - (a.lastLoginAt || a.createdAt || 0));
 }
 
 export function getUserRecord(userId) {

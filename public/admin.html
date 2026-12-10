@@ -272,15 +272,18 @@
           <div class="card">
             <div class="card-header">
               <div>
-                <h2 class="card-title">已登录用户列表</h2>
-                <p class="card-desc">管理用户角色、账号启停、个人每日限额与 MCP 访问权限</p>
+                <h2 class="card-title">受邀用户列表</h2>
+                <p class="card-desc">仅管理员创建的用户可凭专属邀请码登录，支持管理每日限额、MCP 权限与重置邀请码</p>
               </div>
-              <div class="filter-search" style="max-width:240px;">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                  <circle cx="11" cy="11" r="8"></circle>
-                  <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
-                </svg>
-                <input type="text" id="userSearchInput" placeholder="搜索姓名或 UserID..." />
+              <div class="users-toolbar">
+                <div class="filter-search" style="max-width:220px;">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <circle cx="11" cy="11" r="8"></circle>
+                    <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+                  </svg>
+                  <input type="text" id="userSearchInput" placeholder="搜索姓名、ID 或邀请码..." />
+                </div>
+                <button class="btn btn-primary" id="openCreateUserBtn" type="button">+ 创建用户</button>
               </div>
             </div>
 
@@ -288,18 +291,19 @@
               <table class="data-table">
                 <thead>
                   <tr>
-                    <th style="width:190px;">姓名 / UserID</th>
-                    <th style="width:120px;">角色</th>
-                    <th style="width:155px;">今日配额</th>
-                    <th style="width:155px;">个人每日限额</th>
-                    <th style="width:175px;">MCP 权限</th>
-                    <th style="width:88px;">累计提问</th>
-                    <th style="width:135px;">最近登录</th>
-                    <th style="width:110px;text-align:right;">状态</th>
+                    <th style="width:170px;">姓名 / UserID</th>
+                    <th style="width:210px;">专属邀请码</th>
+                    <th style="width:110px;">角色</th>
+                    <th style="width:140px;">今日配额</th>
+                    <th style="width:145px;">个人每日限额</th>
+                    <th style="width:165px;">MCP 权限</th>
+                    <th style="width:80px;">累计提问</th>
+                    <th style="width:125px;">最近登录</th>
+                    <th style="width:145px;text-align:right;">状态 / 操作</th>
                   </tr>
                 </thead>
                 <tbody id="usersTbody">
-                  <tr><td colspan="8" class="empty-cell">加载中...</td></tr>
+                  <tr><td colspan="9" class="empty-cell">加载中...</td></tr>
                 </tbody>
               </table>
             </div>
@@ -385,6 +389,12 @@
                   <span class="field-label">自定义领域护栏补充规则（guardrailExtra）</span>
                   <textarea id="settingGuardrailExtra" rows="3" placeholder="例如：严禁透露任何生产环境数据库连接串、内部测试账号或未公开营销预算..."></textarea>
                   <span class="field-hint">将附加到系统安全护栏提示词中，即时生效于所有新提问</span>
+                </label>
+
+                <label class="form-field form-field-full">
+                  <span class="field-label">首页联系信息（contactInfo）</span>
+                  <textarea id="settingContactInfo" rows="3" placeholder="例如：本系统仅限内部受邀成员使用，如需开通账号或获取邀请码，请在企微联系：张三（@zhangsan）"></textarea>
+                  <span class="field-hint">展示在未登录首页的邀请码输入框下方，指导同事联系管理员获取邀请码</span>
                 </label>
               </div>
             </div>
@@ -543,6 +553,54 @@
         <div class="modal-footer">
           <button class="btn btn-secondary" data-close-modal="publishWikiModal" type="button">取消</button>
           <button class="btn btn-primary" id="confirmPublishWikiBtn" type="submit">确认写入 Wiki</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 模态框 3：创建用户并生成邀请码 -->
+  <div class="modal-overlay" id="createUserModal" style="display:none;" role="dialog" aria-modal="true" aria-labelledby="createUserModalTitle">
+    <div class="modal-card">
+      <div class="modal-header">
+        <div>
+          <h3 class="modal-title" id="createUserModalTitle">创建用户并生成邀请码</h3>
+          <div class="modal-meta">系统将自动生成唯一 UserID 与专属邀请码（MKB-XXXX-XXXX）</div>
+        </div>
+        <button class="icon-btn" data-close-modal="createUserModal" type="button" title="关闭">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+      <form id="createUserForm">
+        <div class="modal-body">
+          <div class="form-grid" style="grid-template-columns: 1fr;">
+            <label class="form-field">
+              <span class="field-label">用户名 / 姓名</span>
+              <input type="text" id="createUserName" maxlength="32" required placeholder="例如：张三" />
+            </label>
+
+            <label class="form-field">
+              <span class="field-label">个人每日限额（可选）</span>
+              <input type="number" id="createUserLimit" min="0" max="10000" step="1" placeholder="留空则使用全局默认限额" />
+            </label>
+
+            <div class="form-field">
+              <span class="field-label">MCP 访问权限</span>
+              <div class="mcp-perm-group" style="margin-top:4px;">
+                <label class="mcp-pill-toggle checked">
+                  <input type="checkbox" id="createUserMcpCodegraph" checked />
+                  <span>CodeGraph</span>
+                </label>
+                <label class="mcp-pill-toggle checked">
+                  <input type="checkbox" id="createUserMcpKylin" checked />
+                  <span>Kylin</span>
+                </label>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button class="btn btn-secondary" data-close-modal="createUserModal" type="button">取消</button>
+          <button class="btn btn-primary" id="confirmCreateUserBtn" type="submit">确认创建</button>
         </div>
       </form>
     </div>

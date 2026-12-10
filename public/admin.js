@@ -48,6 +48,7 @@
 
   // Tab 3: Users
   const userSearchInput = document.getElementById("userSearchInput");
+  const openCreateUserBtn = document.getElementById("openCreateUserBtn");
   const usersTbody = document.getElementById("usersTbody");
 
   // Tab 4: Settings
@@ -61,6 +62,7 @@
   const settingMaxTurns = document.getElementById("settingMaxTurns");
   const settingMaxBudgetUsd = document.getElementById("settingMaxBudgetUsd");
   const settingGuardrailExtra = document.getElementById("settingGuardrailExtra");
+  const settingContactInfo = document.getElementById("settingContactInfo");
   const settingMcpCodegraph = document.getElementById("settingMcpCodegraph");
   const settingMcpKylin = document.getElementById("settingMcpKylin");
   const settingDisabledTools = document.getElementById("settingDisabledTools");
@@ -84,6 +86,14 @@
   const publishTags = document.getElementById("publishTags");
   const publishContent = document.getElementById("publishContent");
   const confirmPublishWikiBtn = document.getElementById("confirmPublishWikiBtn");
+
+  const createUserModal = document.getElementById("createUserModal");
+  const createUserForm = document.getElementById("createUserForm");
+  const createUserName = document.getElementById("createUserName");
+  const createUserLimit = document.getElementById("createUserLimit");
+  const createUserMcpCodegraph = document.getElementById("createUserMcpCodegraph");
+  const createUserMcpKylin = document.getElementById("createUserMcpKylin");
+  const confirmCreateUserBtn = document.getElementById("confirmCreateUserBtn");
 
   // ================= State =================
   const TAB_META = {
@@ -807,14 +817,14 @@
 
   // ================= Tab 3: Users =================
   async function loadUsers() {
-    usersTbody.innerHTML = `<tr><td colspan="8" class="empty-cell">加载中...</td></tr>`;
+    usersTbody.innerHTML = `<tr><td colspan="9" class="empty-cell">加载中...</td></tr>`;
     try {
       const data = await apiFetch("/api/admin/users");
       cachedUsers = data.users || [];
       populateQaUserFilter(cachedUsers);
       renderUsersTable();
     } catch (err) {
-      usersTbody.innerHTML = `<tr><td colspan="8" class="empty-cell">加载失败：${escapeHtml(
+      usersTbody.innerHTML = `<tr><td colspan="9" class="empty-cell">加载失败：${escapeHtml(
         err.message
       )}</td></tr>`;
     }
@@ -833,12 +843,14 @@
     const keyword = userSearchInput.value.trim().toLowerCase();
     const list = keyword
       ? cachedUsers.filter((u) =>
-          `${u.name || ""} ${u.userId || ""}`.toLowerCase().includes(keyword)
+          `${u.name || ""} ${u.userId || ""} ${u.inviteCode || ""}`
+            .toLowerCase()
+            .includes(keyword)
         )
       : cachedUsers;
 
     if (!list.length) {
-      usersTbody.innerHTML = `<tr><td colspan="8" class="empty-cell">暂无用户数据</td></tr>`;
+      usersTbody.innerHTML = `<tr><td colspan="9" class="empty-cell">暂无用户，点击右上角「+ 创建用户」生成邀请码</td></tr>`;
       return;
     }
 
@@ -870,6 +882,13 @@
       }</div>
               <div class="cell-sub">${escapeHtml(user.userId)}</div>
             </div>
+          </div>
+        </td>
+        <td>
+          <div class="invite-code-cell">
+            <span class="invite-code-badge">${escapeHtml(user.inviteCode || "-")}</span>
+            <button class="btn btn-ghost btn-sm" data-action="copy-invite" type="button" style="padding:2px 6px;">复制</button>
+            <button class="btn btn-ghost btn-sm" data-action="regen-invite" type="button" style="padding:2px 6px;">重置</button>
           </div>
         </td>
         <td>
@@ -932,9 +951,74 @@
       } />
               <span class="slider"></span>
             </label>
+            <button class="btn-danger-ghost" data-action="delete-user" type="button" ${
+              isSelf ? "disabled" : ""
+            }>删除</button>
           </div>
         </td>
       `;
+
+      // Copy Invite Code
+      tr.querySelector('[data-action="copy-invite"]').addEventListener(
+        "click",
+        async () => {
+          if (!user.inviteCode) return;
+          try {
+            await navigator.clipboard.writeText(user.inviteCode);
+            showToast(`已复制邀请码：${user.inviteCode}`, "success");
+          } catch {
+            showToast(`邀请码：${user.inviteCode}`, "info");
+          }
+        }
+      );
+
+      // Regenerate Invite Code
+      tr.querySelector('[data-action="regen-invite"]').addEventListener(
+        "click",
+        async () => {
+          if (
+            !window.confirm(
+              `确定重置「${user.name || user.userId}」的邀请码吗？重置后原邀请码立即失效。`
+            )
+          ) {
+            return;
+          }
+          try {
+            const data = await apiFetch(
+              `/api/admin/users/${encodeURIComponent(user.userId)}/regenerate-invite`,
+              { method: "POST" }
+            );
+            const nextCode = data.user?.inviteCode || "";
+            showToast(`新邀请码已生成：${nextCode}`, "success");
+            await loadUsers();
+          } catch (err) {
+            showToast(`重置邀请码失败：${err.message}`, "error");
+          }
+        }
+      );
+
+      // Delete User
+      tr.querySelector('[data-action="delete-user"]').addEventListener(
+        "click",
+        async () => {
+          if (
+            !window.confirm(
+              `确定删除用户「${user.name || user.userId}」吗？删除后该用户的邀请码立即作废。`
+            )
+          ) {
+            return;
+          }
+          try {
+            await apiFetch(`/api/admin/users/${encodeURIComponent(user.userId)}`, {
+              method: "DELETE",
+            });
+            showToast(`已删除用户：${user.name || user.userId}`, "success");
+            await loadUsers();
+          } catch (err) {
+            showToast(`删除失败：${err.message}`, "error");
+          }
+        }
+      );
 
       // Toggle Role
       tr.querySelector('[data-action="toggle-role"]').addEventListener(
@@ -1064,6 +1148,7 @@
     settingMaxBudgetUsd.value =
       s.maxBudgetUsd != null && s.maxBudgetUsd !== "" ? s.maxBudgetUsd : "";
     settingGuardrailExtra.value = s.guardrailExtra || "";
+    settingContactInfo.value = s.contactInfo || "";
 
     settingMcpCodegraph.checked = Boolean(s.mcpControls?.codegraph?.enabled ?? true);
     settingMcpKylin.checked = Boolean(s.mcpControls?.kylin?.enabled ?? true);
@@ -1105,6 +1190,7 @@
       maxTurns,
       maxBudgetUsd,
       guardrailExtra: settingGuardrailExtra.value,
+      contactInfo: settingContactInfo.value,
       mcpControls: {
         codegraph: { enabled: settingMcpCodegraph.checked },
         kylin: { enabled: settingMcpKylin.checked },
@@ -1187,6 +1273,59 @@
 
   userSearchInput.addEventListener("input", renderUsersTable);
 
+  openCreateUserBtn.addEventListener("click", () => {
+    createUserForm.reset();
+    createUserMcpCodegraph.checked = true;
+    createUserMcpKylin.checked = true;
+    openModal(createUserModal);
+    setTimeout(() => createUserName.focus(), 50);
+  });
+
+  createUserForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const name = createUserName.value.trim();
+    if (!name) return;
+
+    const rawLimit = createUserLimit.value.trim();
+    const customDailyLimit =
+      rawLimit === "" ? null : Math.max(0, Math.floor(Number(rawLimit)));
+
+    confirmCreateUserBtn.disabled = true;
+    confirmCreateUserBtn.textContent = "创建中...";
+    try {
+      const data = await apiFetch("/api/admin/users", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name,
+          customDailyLimit,
+          allowedMcps: {
+            codegraph: createUserMcpCodegraph.checked,
+            kylin: createUserMcpKylin.checked,
+          },
+        }),
+      });
+      const code = data.user?.inviteCode || "";
+      closeModal(createUserModal);
+      if (code) {
+        try {
+          await navigator.clipboard.writeText(code);
+          showToast(`已创建「${name}」，邀请码 ${code}（已复制）`, "success", 5000);
+        } catch {
+          showToast(`已创建「${name}」，邀请码：${code}`, "success", 5000);
+        }
+      } else {
+        showToast(`已创建用户：${name}`, "success");
+      }
+      await loadUsers();
+    } catch (err) {
+      showToast(`创建用户失败：${err.message}`, "error");
+    } finally {
+      confirmCreateUserBtn.disabled = false;
+      confirmCreateUserBtn.textContent = "确认创建";
+    }
+  });
+
   detailPublishWikiBtn.addEventListener("click", () => {
     if (activeDetailItem) {
       openPublishWikiModal(activeDetailItem.id);
@@ -1202,7 +1341,7 @@
     });
   });
 
-  [qaDetailModal, publishWikiModal].forEach((modal) => {
+  [qaDetailModal, publishWikiModal, createUserModal].forEach((modal) => {
     modal.addEventListener("click", (e) => {
       if (e.target === modal) closeModal(modal);
     });
@@ -1212,6 +1351,7 @@
     if (e.key === "Escape") {
       closeModal(qaDetailModal);
       closeModal(publishWikiModal);
+      closeModal(createUserModal);
     }
   });
 

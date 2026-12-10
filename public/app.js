@@ -2,7 +2,8 @@
   const loginScreenEl = document.getElementById("loginScreen");
   const loginSubtitleEl = document.getElementById("loginSubtitle");
   const loginForm = document.getElementById("loginForm");
-  const loginNameInput = document.getElementById("loginNameInput");
+  const loginInviteCodeInput = document.getElementById("loginInviteCodeInput");
+  const loginContactBoxEl = document.getElementById("loginContactBox");
   const loginErrorEl = document.getElementById("loginError");
 
   const appEl = document.getElementById("app");
@@ -262,8 +263,18 @@
     loginScreenEl.style.display = "flex";
     loginErrorEl.style.display = "none";
     const limit = authInfo?.dailyLimit || 10;
-    loginSubtitleEl.textContent = `输入您的姓名即可开始使用 · 每人每日 ${limit} 次问答额度`;
-    setTimeout(() => loginNameInput?.focus(), 50);
+    loginSubtitleEl.textContent = `请输入管理员分配的专属邀请码 · 每人每日 ${limit} 次问答额度`;
+
+    const contactText = String(authInfo?.contactInfo || "").trim();
+    if (loginContactBoxEl) {
+      if (contactText) {
+        loginContactBoxEl.textContent = contactText;
+        loginContactBoxEl.style.display = "block";
+      } else {
+        loginContactBoxEl.style.display = "none";
+      }
+    }
+    setTimeout(() => loginInviteCodeInput?.focus(), 50);
   }
 
   async function enterChatApp() {
@@ -1130,13 +1141,13 @@
   loginForm.addEventListener("submit", async (e) => {
     e.preventDefault();
     loginErrorEl.style.display = "none";
-    const name = loginNameInput.value.trim();
-    if (!name) return;
+    const inviteCode = loginInviteCodeInput.value.trim();
+    if (!inviteCode) return;
     try {
       const res = await fetch("/api/auth/login", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name }),
+        body: JSON.stringify({ inviteCode }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "登录失败");
@@ -1145,6 +1156,7 @@
       isCurrentUserAdmin = Boolean(
         data.isAdmin || data.user?.role === "admin"
       );
+      loginInviteCodeInput.value = "";
       await enterChatApp();
     } catch (err) {
       loginErrorEl.textContent = err.message;

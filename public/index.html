@@ -7,29 +7,32 @@
   <link rel="stylesheet" href="/styles.css" />
 </head>
 <body>
-  <!-- 用户名登录页（未登录时展示） -->
+  <!-- 邀请码登录页（未登录时展示） -->
   <div class="login-screen" id="loginScreen" style="display:none;">
     <div class="login-card">
       <div class="welcome-logo" style="margin-bottom:14px;">M</div>
       <h1>营销知识库 AI</h1>
-      <p class="login-subtitle" id="loginSubtitle">输入您的姓名即可开始使用 · 每人每日 10 次问答额度</p>
+      <p class="login-subtitle" id="loginSubtitle">请输入管理员分配的专属邀请码 · 每人每日 10 次问答额度</p>
 
       <form class="dev-login-form" id="loginForm">
         <label>
-          <span>用户名 / 姓名</span>
+          <span>专属邀请码</span>
           <input
             type="text"
-            id="loginNameInput"
-            placeholder="请输入您的姓名（例如：张三）"
-            maxlength="32"
-            autocomplete="name"
+            id="loginInviteCodeInput"
+            placeholder="请输入专属邀请码（例如：MKB-XXXX-XXXX）"
+            maxlength="40"
+            autocomplete="off"
+            style="font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; letter-spacing: 0.04em; text-transform: uppercase;"
             required
           />
         </label>
-        <button type="submit" class="dev-login-submit">进入系统</button>
+        <button type="submit" class="dev-login-submit">验证并进入系统</button>
       </form>
 
       <div class="login-error" id="loginError" style="display:none;"></div>
+
+      <div class="login-contact-box" id="loginContactBox" style="display:none;"></div>
     </div>
   </div>
 
