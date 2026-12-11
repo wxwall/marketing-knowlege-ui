@@ -11,8 +11,16 @@
   const userNameEl = document.getElementById("userName");
   const userIdTextEl = document.getElementById("userIdText");
   const logoutBtn = document.getElementById("logoutBtn");
+  const quotaLabelEl = document.getElementById("quotaLabel");
   const quotaTextEl = document.getElementById("quotaText");
   const quotaFillEl = document.getElementById("quotaFill");
+  const upgradeAccountBtn = document.getElementById("upgradeAccountBtn");
+  const upgradeModalEl = document.getElementById("upgradeModal");
+  const upgradeModalDescEl = document.getElementById("upgradeModalDesc");
+  const upgradeForm = document.getElementById("upgradeForm");
+  const upgradeInviteInput = document.getElementById("upgradeInviteInput");
+  const upgradeErrorEl = document.getElementById("upgradeError");
+  const closeUpgradeModalBtn = document.getElementById("closeUpgradeModalBtn");
   const collapseSidebarBtn = document.getElementById("collapseSidebarBtn");
   const openSidebarBtn = document.getElementById("openSidebarBtn");
   const newChatBtn = document.getElementById("newChatBtn");
@@ -225,8 +233,11 @@
         ? "inline-flex"
         : "none";
     }
+    const isGuest = Boolean(currentUser.isGuest);
     userNameEl.textContent = currentUser.name || currentUser.userId;
-    userIdTextEl.textContent = `ID: ${currentUser.userId}`;
+    userIdTextEl.textContent = isGuest
+      ? `体验账号 · ${currentUser.userId}`
+      : `ID: ${currentUser.userId}`;
     if (currentUser.avatar) {
       userAvatarEl.innerHTML = `<img src="${escapeHtml(currentUser.avatar)}" alt="" />`;
     } else {
@@ -239,6 +250,13 @@
         .toUpperCase();
     }
 
+    if (upgradeAccountBtn) {
+      upgradeAccountBtn.style.display = isGuest ? "block" : "none";
+    }
+    if (quotaLabelEl) {
+      quotaLabelEl.textContent = isGuest ? "体验问答额度" : "今日问答额度";
+    }
+
     if (currentQuota) {
       const { used, limit } = currentQuota;
       quotaTextEl.textContent = `${used} / ${limit} 次`;
@@ -246,12 +264,28 @@
       quotaFillEl.style.width = `${pct}%`;
       quotaFillEl.classList.toggle("full", used >= limit);
       if (used >= limit) {
-        promptInput.placeholder = `今日问答次数已达上限（${used}/${limit}），请明天再试`;
+        promptInput.placeholder = isGuest
+          ? "体验次数已用完，请企业微信联系管理员：吴小威 获取邀请码"
+          : `今日问答次数已达上限（${used}/${limit}），请明天再试`;
       } else {
         promptInput.placeholder =
           "向营销知识库提问（Enter 发送，Shift+Enter 换行）...";
       }
     }
+  }
+
+  function openUpgradeModal(customMsg) {
+    if (!upgradeModalEl) return;
+    upgradeErrorEl.style.display = "none";
+    upgradeModalDescEl.innerHTML = customMsg
+      ? escapeHtml(customMsg)
+      : "您的体验次数已用完，请企业微信联系管理员：<strong>吴小威</strong>，获取专属邀请码后即可继续问答。";
+    upgradeModalEl.style.display = "flex";
+    setTimeout(() => upgradeInviteInput?.focus(), 50);
+  }
+
+  function closeUpgradeModal() {
+    if (upgradeModalEl) upgradeModalEl.style.display = "none";
   }
 
   function showLoginScreen(authInfo) {
@@ -469,7 +503,7 @@
     wrap.innerHTML = `
       <div class="welcome-logo">M</div>
       <h1>你好，想了解哪块营销业务？</h1>
-      <p>基于本地 Obsidian 营销知识库、CodeGraph 源码与 Kylin 数据进行智能推理，所有对话自动保存至左侧栏，支持后台推理与随时切换。</p>
+      <p>兴盛优选营销知识库智能AI，可以咨询营销任何业务，帮助排查线上问题。</p>
       <div class="prompt-grid" id="promptGrid"></div>
     `;
 
@@ -550,7 +584,7 @@
     return { reasoningBox, reasoningSummary, reasoningBody, content, footer };
   }
 
-  function renderFooterActions(footerEl, rawText, meta) {
+  function renderFooterActions(footerEl, rawText, meta, shareCtx = null) {
     footerEl.innerHTML = "";
     if (rawText) {
       const copyBtn = document.createElement("button");
@@ -566,6 +600,52 @@
         }
       });
       footerEl.appendChild(copyBtn);
+
+      if (shareCtx) {
+        const shareBtn = document.createElement("button");
+        shareBtn.className = "copy-btn";
+        shareBtn.textContent = "分享回答";
+        shareBtn.addEventListener("click", async () => {
+          if (shareBtn.dataset.busy === "1") return;
+          shareBtn.dataset.busy = "1";
+          shareBtn.textContent = "生成链接...";
+          try {
+            const res = await fetch("/api/shares", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                conversationId: shareCtx.conversationId || null,
+                messageId: shareCtx.messageId || null,
+                question: shareCtx.question || "",
+                answer: rawText,
+                reasoning: shareCtx.reasoning || [],
+                meta: meta || null,
+              }),
+            });
+            const data = await res.json();
+            if (!res.ok || !data.url) {
+              throw new Error(data.error || "生成分享链接失败");
+            }
+            const shareUrl = `${window.location.origin}${data.url}`;
+            try {
+              await navigator.clipboard.writeText(shareUrl);
+              shareBtn.textContent = "已复制分享链接 ✓";
+            } catch {
+              window.prompt("复制下方分享链接发给同事：", shareUrl);
+              shareBtn.textContent = "分享链接已生成 ✓";
+            }
+            setTimeout(() => {
+              shareBtn.textContent = "分享回答";
+            }, 2500);
+          } catch (err) {
+            window.alert(`分享失败：${err.message}`);
+            shareBtn.textContent = "分享回答";
+          } finally {
+            delete shareBtn.dataset.busy;
+          }
+        });
+        footerEl.appendChild(shareBtn);
+      }
     }
 
     if (meta) {
@@ -637,7 +717,7 @@
     scrollToBottom();
   }
 
-  function renderStoredAssistantMessage(msg) {
+  function renderStoredAssistantMessage(msg, convId = null, prevQuestion = "") {
     const dom = buildAssistantDom(false);
     const reasoning = Array.isArray(msg.reasoning) ? msg.reasoning : [];
 
@@ -678,7 +758,12 @@
       dom.content.innerHTML = `<span style="color:var(--muted);">（无返回内容）</span>`;
     }
 
-    renderFooterActions(dom.footer, msg.content, msg.meta);
+    renderFooterActions(dom.footer, msg.content, msg.meta, {
+      conversationId: convId,
+      messageId: msg.id,
+      question: prevQuestion,
+      reasoning,
+    });
   }
 
   async function selectConversation(id) {
@@ -702,11 +787,13 @@
       activeTitleEl.textContent = conv.title || "新对话";
     } else {
       if (hasMessages) {
+        let lastUserQuestion = "";
         for (const msg of conv.messages) {
           if (msg.role === "user") {
+            lastUserQuestion = msg.content || "";
             appendUserBubble(msg.content);
           } else {
-            renderStoredAssistantMessage(msg);
+            renderStoredAssistantMessage(msg, conv.id, lastUserQuestion);
           }
         }
       }
@@ -737,11 +824,17 @@
     // 当前对话正在生成时，不允许重复提交
     if (activeConversationId && activeRuns.has(activeConversationId)) return;
 
-    // 前端预提示今日配额已满
+    // 前端预提示配额已满
     if (currentQuota && currentQuota.remaining <= 0) {
-      window.alert(
-        `今日问答次数已达上限（${currentQuota.used}/${currentQuota.limit}），请明天再试。`
-      );
+      if (currentUser?.isGuest) {
+        openUpgradeModal(
+          "您的体验次数已用完，请企业微信联系管理员：吴小威，获取专属邀请码后即可继续问答。"
+        );
+      } else {
+        window.alert(
+          `今日问答次数已达上限（${currentQuota.used}/${currentQuota.limit}），请明天再试。`
+        );
+      }
       return;
     }
 
@@ -880,9 +973,11 @@
 
       if (!res.ok) {
         let errText = `HTTP ${res.status}`;
+        let errCode = "";
         try {
           const errJson = await res.json();
           errText = errJson.error || errText;
+          errCode = errJson.code || "";
           if (errJson.quota) {
             currentQuota = errJson.quota;
             renderUserAndQuota();
@@ -894,6 +989,9 @@
           const authInfo = await apiGetAuthMe();
           showLoginScreen(authInfo);
           return;
+        }
+        if (errCode === "GUEST_TRIAL_EXHAUSTED") {
+          openUpgradeModal(errText);
         }
         throw new Error(errText);
       }
@@ -1015,11 +1113,20 @@
               run.dom.content.innerHTML = renderMarkdown(
                 run.answerText || "（无返回内容）"
               );
-              renderFooterActions(run.dom.footer, run.answerText, {
-                status: "done",
-                durationSec,
-                costUsd: payload.costUsd ?? null,
-              });
+              renderFooterActions(
+                run.dom.footer,
+                run.answerText,
+                {
+                  status: "done",
+                  durationSec,
+                  costUsd: payload.costUsd ?? null,
+                },
+                {
+                  conversationId: targetConvId,
+                  question,
+                  reasoning: run.reasoning,
+                }
+              );
               scrollToBottom();
             }
           } else if (eventName === "error") {
@@ -1161,6 +1268,39 @@
     } catch (err) {
       loginErrorEl.textContent = err.message;
       loginErrorEl.style.display = "block";
+    }
+  });
+
+  upgradeAccountBtn?.addEventListener("click", () => openUpgradeModal());
+  closeUpgradeModalBtn?.addEventListener("click", closeUpgradeModal);
+  upgradeModalEl?.addEventListener("click", (e) => {
+    if (e.target === upgradeModalEl) closeUpgradeModal();
+  });
+
+  upgradeForm?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    upgradeErrorEl.style.display = "none";
+    const inviteCode = upgradeInviteInput.value.trim();
+    if (!inviteCode) return;
+    try {
+      const res = await fetch("/api/auth/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ inviteCode }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "邀请码无效");
+      currentUser = data.user;
+      currentQuota = data.quota;
+      isCurrentUserAdmin = Boolean(
+        data.isAdmin || data.user?.role === "admin"
+      );
+      upgradeInviteInput.value = "";
+      closeUpgradeModal();
+      await enterChatApp();
+    } catch (err) {
+      upgradeErrorEl.textContent = err.message;
+      upgradeErrorEl.style.display = "block";
     }
   });
 

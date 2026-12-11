@@ -362,6 +362,45 @@ html, body {
   background: var(--danger);
 }
 
+.upgrade-inline-btn {
+  margin-top: 8px;
+  width: 100%;
+  padding: 6px 8px;
+  border-radius: 7px;
+  border: 1px solid #bfdbfe;
+  background: #eff6ff;
+  color: #1d4ed8;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.upgrade-inline-btn:hover {
+  background: #dbeafe;
+}
+
+.upgrade-modal-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  background: rgba(15, 23, 42, 0.45);
+  backdrop-filter: blur(2px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 18px;
+}
+
+.upgrade-modal-card {
+  width: 100%;
+  max-width: 420px;
+  background: #ffffff;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  padding: 24px 22px;
+  box-shadow: 0 20px 44px rgba(15, 23, 42, 0.18);
+}
+
 /* ============ Login Screen ============ */
 .login-screen {
   min-height: 100vh;

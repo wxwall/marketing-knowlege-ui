@@ -352,5 +352,23 @@ export async function initDatabase() {
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
   `);
 
+  await query(`
+    CREATE TABLE IF NOT EXISTS mkb_shares (
+      id VARCHAR(64) NOT NULL,
+      conversation_id VARCHAR(64) NULL,
+      message_id VARCHAR(64) NULL,
+      creator_user_id VARCHAR(64) NULL,
+      creator_name VARCHAR(128) NOT NULL DEFAULT '',
+      question LONGTEXT NOT NULL,
+      answer LONGTEXT NOT NULL,
+      reasoning_json LONGTEXT NULL,
+      meta_json LONGTEXT NULL,
+      view_count INT NOT NULL DEFAULT 0,
+      created_at BIGINT NOT NULL,
+      PRIMARY KEY (id),
+      KEY idx_created_at (created_at)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+  `);
+
   await migrateFromLegacyJsonFiles();
 }

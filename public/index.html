@@ -89,12 +89,20 @@
         </div>
         <div class="quota-box">
           <div class="quota-text">
-            <span>今日问答额度</span>
+            <span id="quotaLabel">今日问答额度</span>
             <span id="quotaText">0 / 10</span>
           </div>
           <div class="quota-bar">
             <div class="quota-fill" id="quotaFill" style="width:0%"></div>
           </div>
+          <button
+            type="button"
+            class="upgrade-inline-btn"
+            id="upgradeAccountBtn"
+            style="display:none;"
+          >
+            输入邀请码升级正式账号
+          </button>
         </div>
       </div>
     </aside>
@@ -156,6 +164,35 @@
         </div>
       </div>
     </section>
+  </div>
+
+  <!-- 体验额度耗尽 / 邀请码升级弹窗 -->
+  <div class="upgrade-modal-overlay" id="upgradeModal" style="display:none;">
+    <div class="upgrade-modal-card">
+      <h2 style="margin:0 0 8px;font-size:18px;">需要邀请码继续使用</h2>
+      <p id="upgradeModalDesc" style="margin:0 0 16px;font-size:13.5px;color:#4b5563;line-height:1.6;">
+        您的体验次数已用完，请企业微信联系管理员：<strong>吴小威</strong>，获取专属邀请码后即可继续问答。
+      </p>
+      <form class="dev-login-form" id="upgradeForm">
+        <label>
+          <span>专属邀请码</span>
+          <input
+            type="text"
+            id="upgradeInviteInput"
+            placeholder="请输入专属邀请码（例如：MKB-XXXX-XXXX）"
+            maxlength="40"
+            autocomplete="off"
+            style="font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; letter-spacing: 0.04em; text-transform: uppercase;"
+            required
+          />
+        </label>
+        <div id="upgradeError" class="login-error" style="display:none;margin-top:0;"></div>
+        <div style="display:flex;gap:8px;margin-top:4px;">
+          <button type="submit" class="dev-login-submit" style="flex:1;margin-top:0;">验证并继续问答</button>
+          <button type="button" id="closeUpgradeModalBtn" class="qr-refresh-btn" style="padding:10px 16px;border-radius:10px;">关闭</button>
+        </div>
+      </form>
+    </div>
   </div>
 
   <script src="/app.js"></script>

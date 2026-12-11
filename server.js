@@ -14,11 +14,15 @@ import {
   getUserQuota,
   consumeUserQuota,
   resetUserQuota,
+  createGuestUser,
+  getGuestTrialQuota,
+  consumeGuestTrialQuota,
   verifyAdminPassword,
   setAdminPassCookie,
   clearAdminPassCookie,
   hasValidAdminPass,
 } from "./auth.js";
+import { createShareSnapshot, getShareSnapshot } from "./shareStore.js";
 import {
   getAdminSettings,
   updateAdminSettings,
@@ -61,12 +65,19 @@ app.set("trust proxy", true);
 app.use(express.json({ limit: "2mb" }));
 app.use(express.static(path.join(__dirname, "public")));
 
-// 登录态鉴权中间件（同时校验账号存在性与禁用状态）
+// 登录态鉴权中间件（支持体验账号放行 + 正式账号禁用/存在性校验）
 async function requireAuth(req, res, next) {
   try {
     const cookies = parseCookies(req);
     const user = verifySessionToken(cookies.mkb_session);
-    if (!user || !(await getUserRecord(user.userId))) {
+    if (!user) {
+      return res.status(401).json({ error: "请先输入邀请码登录" });
+    }
+    if (user.isGuest) {
+      req.user = user;
+      return next();
+    }
+    if (!(await getUserRecord(user.userId))) {
       return res.status(401).json({ error: "请先输入邀请码登录" });
     }
     if (await isUserDisabled(user.userId)) {
@@ -99,9 +110,13 @@ async function requireAdmin(req, res, next) {
   }
 }
 
-// 后台管理页面
+// 后台管理页面 & 分享详情页面
 app.get(["/admin", "/admin/"], (_req, res) => {
   res.sendFile(path.join(__dirname, "public", "admin.html"));
+});
+
+app.get("/share/:id", (_req, res) => {
+  res.sendFile(path.join(__dirname, "public", "share.html"));
 });
 
 app.get("/api/health", async (_req, res) => {
@@ -122,6 +137,29 @@ app.get("/api/health", async (_req, res) => {
 app.get("/api/auth/me", async (req, res) => {
   const rawUser = await getRequestUser(req);
   const adminSettings = await getAdminSettings();
+
+  if (rawUser?.isGuest) {
+    const trialQuota = await getGuestTrialQuota(rawUser.userId);
+    return res.json({
+      authenticated: true,
+      isGuest: true,
+      isAdmin: false,
+      adminPassVerified: hasValidAdminPass(req),
+      user: {
+        userId: rawUser.userId,
+        name: rawUser.name || "体验用户",
+        avatar: "",
+        provider: "share-guest",
+        role: "guest",
+        isGuest: true,
+        isAdmin: false,
+      },
+      quota: trialQuota,
+      dailyLimit: 1,
+      contactInfo: adminSettings.contactInfo || "",
+    });
+  }
+
   const record = rawUser ? await getUserRecord(rawUser.userId) : null;
   const user = rawUser && record ? rawUser : null;
   if (rawUser && !record) {
@@ -131,6 +169,7 @@ app.get("/api/auth/me", async (req, res) => {
   const role = record?.role || (adminFlag ? "admin" : "user");
   res.json({
     authenticated: Boolean(user),
+    isGuest: false,
     isAdmin: adminFlag,
     adminPassVerified: hasValidAdminPass(req),
     user: user
@@ -140,12 +179,121 @@ app.get("/api/auth/me", async (req, res) => {
           avatar: user.avatar || "",
           provider: user.provider || "invite",
           role,
+          isGuest: false,
           isAdmin: adminFlag,
         }
       : null,
     quota: user ? await getUserQuota(user.userId) : null,
     dailyLimit: adminSettings.dailyLimit,
     contactInfo: adminSettings.contactInfo || "",
+  });
+});
+
+// ================= 答案分享接口 =================
+app.post("/api/shares", requireAuth, async (req, res) => {
+  const {
+    conversationId = null,
+    messageId = null,
+    question = "",
+    answer = "",
+    reasoning = [],
+    meta = null,
+  } = req.body || {};
+
+  let finalQuestion = String(question || "");
+  let finalAnswer = String(answer || "");
+  let finalReasoning = Array.isArray(reasoning) ? reasoning : [];
+  let finalMeta = meta && typeof meta === "object" ? meta : null;
+
+  if (conversationId) {
+    const conv = await getConversation(conversationId, req.user.userId);
+    if (conv && Array.isArray(conv.messages)) {
+      let targetIdx = -1;
+      if (messageId) {
+        targetIdx = conv.messages.findIndex((m) => m.id === messageId);
+      } else if (finalAnswer) {
+        for (let i = conv.messages.length - 1; i >= 0; i--) {
+          if (
+            conv.messages[i].role === "assistant" &&
+            conv.messages[i].content === finalAnswer
+          ) {
+            targetIdx = i;
+            break;
+          }
+        }
+      }
+      if (targetIdx !== -1) {
+        const targetMsg = conv.messages[targetIdx];
+        finalAnswer = targetMsg.content || finalAnswer;
+        finalReasoning = Array.isArray(targetMsg.reasoning)
+          ? targetMsg.reasoning
+          : finalReasoning;
+        finalMeta = targetMsg.meta || finalMeta;
+        if (!finalQuestion) {
+          for (let i = targetIdx - 1; i >= 0; i--) {
+            if (conv.messages[i].role === "user" && conv.messages[i].content) {
+              finalQuestion = conv.messages[i].content;
+              break;
+            }
+          }
+        }
+      }
+    }
+  }
+
+  if (!finalAnswer.trim()) {
+    return res.status(400).json({ error: "答案内容为空，无法分享" });
+  }
+
+  const share = await createShareSnapshot({
+    conversationId,
+    messageId,
+    creatorUserId: req.user.userId,
+    creatorName: req.user.name || "内部成员",
+    question: finalQuestion,
+    answer: finalAnswer,
+    reasoning: finalReasoning,
+    meta: finalMeta,
+  });
+
+  res.status(201).json({
+    share,
+    url: `/share/${share.id}`,
+  });
+});
+
+// 打开分享链接（公开免登录：自动为未登录访客分配 1 个不入用户表的体验账号）
+app.get("/api/shares/:id", async (req, res) => {
+  const share = await getShareSnapshot(req.params.id, { incrementView: true });
+  if (!share) {
+    return res.status(404).json({ error: "分享链接不存在或已失效" });
+  }
+
+  let currentUser = await getRequestUser(req);
+  if (currentUser && !currentUser.isGuest) {
+    const record = await getUserRecord(currentUser.userId);
+    if (!record) currentUser = null;
+  }
+
+  if (!currentUser) {
+    currentUser = createGuestUser();
+    setSessionCookie(res, currentUser);
+  }
+
+  const isGuest = Boolean(currentUser.isGuest);
+  const quota = isGuest
+    ? await getGuestTrialQuota(currentUser.userId)
+    : await getUserQuota(currentUser.userId);
+
+  res.json({
+    share,
+    isGuest,
+    user: {
+      userId: currentUser.userId,
+      name: currentUser.name,
+      isGuest,
+    },
+    quota,
   });
 });
 
@@ -451,14 +599,26 @@ app.post("/api/conversations/:id/messages", requireAuth, async (req, res) => {
     return res.status(400).json({ error: "question 不能为空" });
   }
 
-  // 校验并扣减当日问答配额
-  const quotaCheck = await consumeUserQuota(req.user.userId);
+  // 校验并扣减当日问答配额（区分体验账号 vs 正式用户）
+  const isGuest = Boolean(req.user.isGuest);
+  const quotaCheck = isGuest
+    ? await consumeGuestTrialQuota(req.user.userId)
+    : await consumeUserQuota(req.user.userId);
+
   if (quotaCheck.disabled) {
     return res.status(403).json({
       error: quotaCheck.reason || "当前账号已被管理员禁用，请联系管理员",
     });
   }
   if (!quotaCheck.allowed) {
+    if (isGuest) {
+      return res.status(429).json({
+        error:
+          "您的体验次数已用完，请企业微信联系管理员：吴小威，获取专属邀请码后即可继续问答",
+        code: "GUEST_TRIAL_EXHAUSTED",
+        quota: quotaCheck.quota,
+      });
+    }
     return res.status(429).json({
       error: `今日问答次数已达上限（${quotaCheck.quota.used}/${quotaCheck.quota.limit}），请明天再试`,
       quota: quotaCheck.quota,
@@ -487,13 +647,15 @@ app.post("/api/conversations/:id/messages", requireAuth, async (req, res) => {
     );
   }
 
-  // 1. 先持久化用户提问（自动生成标题）并累计用户提问计数
+  // 1. 先持久化用户提问（自动生成标题），仅正式用户累计 mkb_users 提问计数
   const cleanQuestion = question.trim();
   const { conversation: updatedConv } = await appendMessage(conv.id, {
     role: "user",
     content: cleanQuestion,
   });
-  await incrementUserQuestions(req.user.userId);
+  if (!isGuest) {
+    await incrementUserQuestions(req.user.userId);
+  }
 
   // SSE 响应头
   res.setHeader("Content-Type", "text/event-stream; charset=utf-8");

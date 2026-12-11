@@ -28,6 +28,7 @@ export function createSessionToken(user) {
     name: user.name,
     avatar: user.avatar || "",
     provider: user.provider || "invite",
+    isGuest: Boolean(user.isGuest),
     iat: Date.now(),
     exp: Date.now() + 7 * 24 * 60 * 60 * 1000, // 7 天有效
   };
@@ -81,8 +82,20 @@ export async function getRequestUser(req) {
   const cookies = parseCookies(req);
   const user = verifySessionToken(cookies[COOKIE_NAME]);
   if (!user) return null;
+  if (user.isGuest) return user;
   if (await isUserDisabled(user.userId)) return null;
   return user;
+}
+
+// 分配临时体验账号（绝不写入 mkb_users 用户表）
+export function createGuestUser() {
+  return {
+    userId: `guest_${crypto.randomBytes(4).toString("hex")}`,
+    name: "体验用户",
+    avatar: "",
+    provider: "share-guest",
+    isGuest: true,
+  };
 }
 
 export function setSessionCookie(res, user) {
@@ -246,4 +259,62 @@ export async function resetUserQuota(userId) {
     [today, String(userId)]
   );
   return getUserQuota(userId);
+}
+
+// ================= Guest Trial Quota (1 free question, not in mkb_users) =================
+
+const TRIAL_QUOTA_KEY = "TRIAL";
+
+export async function getGuestTrialQuota(guestUserId) {
+  const rows = await query(
+    "SELECT used_count FROM mkb_daily_quota WHERE quota_date = ? AND user_id = ? LIMIT 1",
+    [TRIAL_QUOTA_KEY, String(guestUserId)]
+  );
+  const used = Number(rows[0]?.used_count || 0);
+  const limit = 1;
+  return {
+    date: TRIAL_QUOTA_KEY,
+    used,
+    limit,
+    remaining: Math.max(0, limit - used),
+    isTrial: true,
+  };
+}
+
+export async function consumeGuestTrialQuota(guestUserId) {
+  const uid = String(guestUserId);
+  const before = await getGuestTrialQuota(uid);
+  if (before.used >= before.limit) {
+    return {
+      allowed: false,
+      isTrialExhausted: true,
+      quota: {
+        date: TRIAL_QUOTA_KEY,
+        used: before.used,
+        limit: before.limit,
+        remaining: 0,
+        isTrial: true,
+      },
+    };
+  }
+
+  const now = Date.now();
+  await query(
+    `INSERT INTO mkb_daily_quota (quota_date, user_id, used_count, updated_at)
+     VALUES (?, ?, 1, ?)
+     ON DUPLICATE KEY UPDATE used_count = used_count + 1, updated_at = VALUES(updated_at)`,
+    [TRIAL_QUOTA_KEY, uid, now]
+  );
+
+  const nextUsed = before.used + 1;
+  return {
+    allowed: true,
+    quota: {
+      date: TRIAL_QUOTA_KEY,
+      used: nextUsed,
+      limit: before.limit,
+      remaining: Math.max(0, before.limit - nextUsed),
+      isTrial: true,
+    },
+  };
 }
